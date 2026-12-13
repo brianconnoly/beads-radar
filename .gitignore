@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+*.log
+*.tmp
+.tmp-test/
+
+# Keep dist/ tracked so cloning directly into ~/.gemini/config/plugins/beads-radar
+# works out of the box without running `npm install`.
+!dist/

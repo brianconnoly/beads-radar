@@ -1,0 +1,919 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import {
+  CallToolRequestSchema,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js';
+import {
+  buildRepoSummaryFromIssues,
+  discoverRepos,
+  getIssueDetail,
+  isBdNotFoundError,
+  isBeadsRepo,
+  listRepoIssuesWithMeta,
+  peekCachedIssues,
+  peekRamIssues,
+  readDiskPortfolioSnapshot,
+  refreshRepoInBackground,
+  setCacheDir,
+  writeDiskPortfolioSnapshot,
+} from './beads.js';
+import { buildEpicRadar, buildHierarchyGraph, buildPortfolio } from './graph.js';
+import { StateStore } from './state.js';
+import type { DepthMode, RadarErrorCode, RadarPayload, RadarPrefs, RepoSummary } from './types.js';
+
+function classifyError(err: unknown): RadarErrorCode {
+  if (isBdNotFoundError(err)) return 'bd_not_found';
+  return 'db_error';
+}
+
+const APP_URI = 'ui://beads-radar/app.html';
+const MIME_TYPE = 'text/html;profile=mcp-app';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PLUGIN_ROOT = path.resolve(__dirname, '..');
+
+function parseCliArgs(argv: string[]): { dataDir: string } {
+  let dataDir = path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'beads-radar');
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--data-dir' || arg === '--data_dir') {
+      if (argv[i + 1]) {
+        dataDir = argv[i + 1];
+        i += 1;
+      }
+    } else if (arg.startsWith('--data-dir=')) {
+      dataDir = arg.slice('--data-dir='.length);
+    } else if (arg.startsWith('--data_dir=')) {
+      dataDir = arg.slice('--data_dir='.length);
+    }
+  }
+  return { dataDir };
+}
+
+function getAppHtmlPath(): string {
+  const override = process.env.BEADS_RADAR_HTML;
+  if (override && override.trim()) {
+    return path.resolve(override.trim());
+  }
+  return path.join(PLUGIN_ROOT, 'dist', 'app.html');
+}
+
+function pickActiveRepo(
+  requested: string | undefined,
+  lastRepo: string | null,
+  repos: RepoSummary[],
+): string | null {
+  const healthy = repos.filter((r) => r.healthy);
+  if (requested) {
+    const resolved = path.resolve(requested);
+    const match = repos.find((r) => r.path === resolved);
+    if (match) return match.path;
+    return resolved;
+  }
+  if (lastRepo) {
+    const match = healthy.find((r) => r.path === lastRepo);
+    if (match) return match.path;
+  }
+  if (healthy.length > 0) {
+    return healthy[0].path;
+  }
+  return repos[0]?.path ?? null;
+}
+
+function formatPortfolioSummaryText(repoPath: string, payload: RadarPayload): string {
+  const p = payload.portfolio;
+  if (!p) {
+    return `Beads Radar opened for ${repoPath}${payload.error ? ` (error: ${payload.error})` : ''}.`;
+  }
+  const { kpis } = p;
+  const topEpics = p.epics
+    .slice(0, 5)
+    .map(
+      (e) =>
+        `- ${e.id}: ${e.title} (${e.counts.closed}/${e.counts.total} done, ${e.activeParallelCount} active, ${e.readyParallelCount} ready)`,
+    )
+    .join('\n');
+  return [
+    `Beads Radar — ${path.basename(repoPath)} (${repoPath})`,
+    `Open epics: ${kpis.totalOpenEpics} (${kpis.activeEpics} active) | In progress: ${kpis.totalInProgress} | Ready: ${kpis.totalReady} | Blocked: ${kpis.totalBlocked}`,
+    topEpics ? `Top epics:\n${topEpics}` : 'No epics found.',
+  ].join('\n');
+}
+
+function formatEpicSummaryText(repoPath: string, payload: RadarPayload): string {
+  const ev = payload.epicView;
+  if (!ev) {
+    return `Beads Radar opened for ${repoPath}${payload.error ? ` (error: ${payload.error})` : ''}.`;
+  }
+  const { counts, parallelism } = ev;
+  return [
+    `Beads Radar — Epic ${ev.epic.id}: ${ev.epic.title} (${path.basename(repoPath)})`,
+    `Progress: ${counts.closed}/${counts.total} (${counts.completionPct}%) | In progress: ${counts.inProgress} | Ready: ${counts.ready} | Blocked: ${counts.blocked}`,
+    `Parallelism: max wave width ${parallelism.maxWaveWidth}, ${parallelism.forkCount} forks, ${parallelism.syncGateCount} sync gates, critical path remaining ${parallelism.criticalPathLength}`,
+  ].join('\n');
+}
+
+const { dataDir } = parseCliArgs(process.argv.slice(2));
+setCacheDir(path.join(dataDir, 'cache'));
+const stateStore = new StateStore(dataDir);
+
+let cachedHtmlEntry: { path: string; mtimeMs: number; html: string } | null = null;
+
+const server = new Server(
+  {
+    name: 'beads-radar',
+    version: '1.0.0',
+  },
+  {
+    capabilities: {
+      tools: {},
+      resources: {},
+    },
+  },
+);
+
+server.setRequestHandler(ListResourcesRequestSchema, async () => {
+  return {
+    resources: [
+      {
+        uri: APP_URI,
+        name: 'Beads Radar UI',
+        description: 'Interactive Beads epic portfolio and parallel dependency DAG radar',
+        mimeType: MIME_TYPE,
+        _meta: {
+          ui: {
+            prefersBorder: false,
+          },
+        },
+      },
+    ],
+  };
+});
+
+server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+  if (request.params.uri !== APP_URI) {
+    throw new Error(`Unknown resource URI: ${request.params.uri}`);
+  }
+  const htmlPath = getAppHtmlPath();
+  const stat = await fs.stat(htmlPath);
+  let html: string;
+  if (
+    cachedHtmlEntry &&
+    cachedHtmlEntry.path === htmlPath &&
+    cachedHtmlEntry.mtimeMs === stat.mtimeMs
+  ) {
+    html = cachedHtmlEntry.html;
+  } else {
+    html = await fs.readFile(htmlPath, 'utf8');
+    cachedHtmlEntry = { path: htmlPath, mtimeMs: stat.mtimeMs, html };
+  }
+  return {
+    contents: [
+      {
+        uri: APP_URI,
+        mimeType: MIME_TYPE,
+        text: html,
+        _meta: {
+          ui: {
+            prefersBorder: false,
+          },
+        },
+      },
+    ],
+  };
+});
+
+const MODEL_TOOLS = [
+  {
+    name: 'open_beads_radar',
+    title: 'Beads Radar',
+    description:
+      'Open the visual Beads Radar dashboard showing a bird’s-eye portfolio of epics, completion progress, parallel workstreams, active chains, and dependency milestones (DAG). All arguments are optional; passing {} opens the last or most active Beads repository.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceRoot: {
+          type: 'string',
+          description: 'Optional absolute path to a project directory containing .beads',
+        },
+        epicId: {
+          type: 'string',
+          description: 'Optional epic or parent bead ID to open directly in DAG view',
+        },
+        includeClosed: {
+          type: 'boolean',
+          description: 'Whether to include closed epics in the portfolio view (default false)',
+        },
+        depthMode: {
+          type: 'string',
+          enum: ['auto', 'milestones', 'all'],
+          description: 'DAG granularity when opening an epic directly',
+        },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: 'Beads Radar' },
+          { type: 'global', title: 'Beads Radar' },
+        ],
+      },
+    },
+  },
+  {
+    name: 'show_epic_inline',
+    title: 'Show Beads Epic Inline',
+    description:
+      'Render an interactive Beads epic dependency DAG and active-chains view inline in the conversation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceRoot: {
+          type: 'string',
+          description: 'Optional absolute path to a project directory containing .beads',
+        },
+        epicId: {
+          type: 'string',
+          description: 'Optional epic or parent bead ID to display',
+        },
+        depthMode: {
+          type: 'string',
+          enum: ['auto', 'milestones', 'all'],
+          description: 'DAG granularity (auto, milestones, all)',
+        },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        resourceUri: APP_URI,
+      },
+    },
+  },
+];
+
+const APP_ONLY_TOOLS = [
+  {
+    name: 'app_list_repos',
+    title: 'List Beads Repositories',
+    description: 'Discover Beads repositories and optionally register a custom path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        addPath: { type: 'string' },
+        forceRefresh: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  {
+    name: 'app_get_portfolio',
+    title: 'Get Portfolio Overview',
+    description: 'Fetch bird’s-eye portfolio metrics and epic cards for a repository.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceRoot: { type: 'string' },
+        includeClosed: { type: 'boolean' },
+        forceRefresh: { type: 'boolean' },
+      },
+      required: ['workspaceRoot'],
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  {
+    name: 'app_get_epic',
+    title: 'Get Epic Radar DAG',
+    description: 'Fetch DAG waves, parallel lanes, milestones, and active chains for an epic.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceRoot: { type: 'string' },
+        epicId: { type: 'string' },
+        depthMode: { type: 'string', enum: ['auto', 'milestones', 'all'] },
+        forceRefresh: { type: 'boolean' },
+      },
+      required: ['workspaceRoot', 'epicId'],
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  {
+    name: 'app_get_issue_detail',
+    title: 'Get Bead Issue Detail',
+    description: 'Fetch full description, criteria, notes, comments, and dependencies for a bead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        workspaceRoot: { type: 'string' },
+        issueId: { type: 'string' },
+      },
+      required: ['workspaceRoot', 'issueId'],
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  {
+    name: 'app_save_prefs',
+    title: 'Save UI Preferences',
+    description: 'Persist selected repository, epic, and UI view preferences.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        lastRepo: { type: ['string', 'null'] },
+        lastEpicId: { type: ['string', 'null'] },
+        prefs: {
+          type: 'object',
+          properties: {
+            includeClosed: { type: 'boolean' },
+            depthMode: { type: 'string', enum: ['auto', 'milestones', 'all'] },
+            autoRefresh: { type: 'boolean' },
+            showSoftEdges: { type: 'boolean' },
+            locale: { type: 'string', enum: ['en', 'ru'] },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+];
+
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  return {
+    tools: [...MODEL_TOOLS, ...APP_ONLY_TOOLS],
+  };
+});
+
+async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvailable: boolean) {
+  const state = await stateStore.load();
+  const requestedRoot =
+    typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()
+      ? path.resolve(args.workspaceRoot.trim())
+      : undefined;
+
+  let customRepos = [...state.customRepos];
+  if (requestedRoot && (await isBeadsRepo(requestedRoot)) && !customRepos.includes(requestedRoot)) {
+    customRepos.push(requestedRoot);
+    await stateStore.update((cur) => ({
+      ...cur,
+      customRepos: Array.from(new Set([...cur.customRepos, requestedRoot])),
+    }));
+  }
+
+  let candidateActive: string | null = null;
+  if (requestedRoot && (await isBeadsRepo(requestedRoot))) {
+    candidateActive = requestedRoot;
+  } else if (state.lastRepo && (await isBeadsRepo(state.lastRepo))) {
+    candidateActive = path.resolve(state.lastRepo);
+  }
+
+  const includeClosed =
+    typeof args.includeClosed === 'boolean'
+      ? args.includeClosed
+      : Boolean(state.prefs.includeClosed);
+  const depthMode =
+    args.depthMode === 'auto' || args.depthMode === 'milestones' || args.depthMode === 'all'
+      ? args.depthMode
+      : (state.prefs.depthMode ?? 'auto');
+
+  const prefs: RadarPrefs = {
+    ...state.prefs,
+    includeClosed,
+    depthMode,
+  };
+
+  let repos: RepoSummary[];
+  let activeRepo: string | null;
+
+  if (candidateActive) {
+    const repoKey = candidateActive;
+    const explicitEpicId =
+      typeof args.epicId === 'string' && args.epicId.trim() ? args.epicId.trim() : undefined;
+    const wantsEpic = Boolean(explicitEpicId || preferEpicIfAvailable);
+
+    const buildFromIssues = async (
+      issues: Parameters<typeof buildPortfolio>[0],
+      fetchedAt: number,
+      isStale: boolean,
+      warning?: string,
+    ) => {
+      const summary = buildRepoSummaryFromIssues(repoKey, issues);
+      repos = repos.some((r) => r.path === repoKey)
+        ? repos.map((r) => (r.path === repoKey ? summary : r))
+        : [summary, ...repos];
+
+      const portfolio = buildPortfolio(issues, { includeClosed });
+      void writeDiskPortfolioSnapshot(repoKey, includeClosed, portfolio, summary, fetchedAt);
+
+      const requestedEpicId =
+        explicitEpicId ??
+        (preferEpicIfAvailable
+          ? (state.lastEpicByRepo[repoKey] ?? portfolio.epics[0]?.id)
+          : undefined);
+
+      let epicView = null;
+      if (requestedEpicId) {
+        try {
+          epicView = buildEpicRadar(issues, requestedEpicId, { depthMode });
+        } catch (err) {
+          if (explicitEpicId) {
+            throw err;
+          }
+        }
+      }
+
+      await stateStore.update((cur) => {
+        const mergedSummaries = { ...cur.repoSummaries };
+        for (const r of repos) {
+          if (!mergedSummaries[r.path] || !r.countsPending) {
+            mergedSummaries[r.path] = r;
+          }
+        }
+        mergedSummaries[repoKey] = summary;
+        return {
+          ...cur,
+          lastRepo: repoKey,
+          lastEpicByRepo: epicView
+            ? { ...cur.lastEpicByRepo, [repoKey]: epicView.epic.id }
+            : cur.lastEpicByRepo,
+          repoSummaries: mergedSummaries,
+        };
+      });
+
+      const payload: RadarPayload = {
+        mode: epicView ? 'epic' : 'portfolio',
+        repos,
+        activeRepo: repoKey,
+        portfolio,
+        epicView,
+        prefs,
+        generatedAt: new Date(fetchedAt).toISOString(),
+        isStale,
+        warning,
+      };
+
+      const text = epicView
+        ? formatEpicSummaryText(repoKey, payload)
+        : formatPortfolioSummaryText(repoKey, payload);
+
+      return {
+        content: [{ type: 'text', text }],
+        structuredContent: payload,
+      };
+    };
+
+    const discoverPromise = discoverRepos(customRepos, {
+      activeRepo: repoKey,
+      cachedSummaries: state.repoSummaries,
+      queryInactive: false,
+      skipDirScanIfCached: true,
+    });
+
+    // Fast path A: RAM already holds issues
+    const ram = peekRamIssues(repoKey);
+    if (ram) {
+      repos = await discoverPromise;
+      activeRepo = repoKey;
+      if (!ram.isFresh) {
+        refreshRepoInBackground(repoKey);
+      }
+      return buildFromIssues(ram.issues, ram.fetchedAt, !ram.isFresh);
+    }
+
+    // Fast path B: 24KB portfolio snapshot on disk for instant cold portfolio restart
+    if (!wantsEpic) {
+      const [discoveredRepos, portSnap] = await Promise.all([
+        discoverPromise,
+        readDiskPortfolioSnapshot(repoKey, includeClosed),
+      ]);
+      repos = discoveredRepos;
+      activeRepo = repoKey;
+      if (portSnap) {
+        repos = repos.some((r) => r.path === repoKey)
+          ? repos.map((r) => (r.path === repoKey ? portSnap.repoSummary : r))
+          : [portSnap.repoSummary, ...repos];
+        refreshRepoInBackground(repoKey);
+        if (state.lastRepo !== repoKey) {
+          void stateStore.update((cur) => ({
+            ...cur,
+            lastRepo: repoKey,
+            repoSummaries: { ...cur.repoSummaries, [repoKey]: portSnap.repoSummary },
+          }));
+        }
+        const payload: RadarPayload = {
+          mode: 'portfolio',
+          repos,
+          activeRepo: repoKey,
+          portfolio: portSnap.portfolio,
+          epicView: null,
+          prefs,
+          generatedAt: new Date(portSnap.fetchedAt).toISOString(),
+          isStale: true,
+        };
+        return {
+          content: [{ type: 'text', text: formatPortfolioSummaryText(repoKey, payload) }],
+          structuredContent: payload,
+        };
+      }
+    } else {
+      repos = await discoverPromise;
+      activeRepo = repoKey;
+    }
+
+    // Fast path C: full compact issues cache on disk (needed for epic mode or missing portfolio snap)
+    const diskCached = await peekCachedIssues(repoKey);
+    if (diskCached) {
+      if (!diskCached.isFresh) {
+        refreshRepoInBackground(repoKey);
+      }
+      return buildFromIssues(diskCached.issues, diskCached.fetchedAt, !diskCached.isFresh);
+    }
+
+    // Fast path D: true cold start with empty cache -> return shell immediately with pendingLoad
+    refreshRepoInBackground(repoKey);
+    const pendingEpicId =
+      explicitEpicId ?? (preferEpicIfAvailable ? state.lastEpicByRepo[repoKey] : undefined);
+    if (state.lastRepo !== repoKey || repos.some((r) => !state.repoSummaries[r.path])) {
+      void stateStore.update((cur) => {
+        const merged = { ...cur.repoSummaries };
+        for (const r of repos) {
+          if (!merged[r.path] || !r.countsPending) {
+            merged[r.path] = r;
+          }
+        }
+        return { ...cur, lastRepo: repoKey, repoSummaries: merged };
+      });
+    }
+    const pendingPayload: RadarPayload = {
+      mode: pendingEpicId ? 'epic' : 'portfolio',
+      repos,
+      activeRepo: repoKey,
+      portfolio: null,
+      epicView: null,
+      prefs,
+      generatedAt: new Date().toISOString(),
+      pendingLoad: true,
+      requestedEpicId: pendingEpicId,
+    };
+    return {
+      content: [{ type: 'text', text: `Beads Radar opening ${path.basename(repoKey)} (loading…)`.trim() }],
+      structuredContent: pendingPayload,
+    };
+  }
+
+  repos = await discoverRepos(customRepos, {
+    cachedSummaries: state.repoSummaries,
+    queryInactive: true,
+  });
+  activeRepo = pickActiveRepo(requestedRoot, state.lastRepo, repos);
+
+  if (!activeRepo) {
+    const emptyPayload: RadarPayload = {
+      mode: 'portfolio',
+      repos,
+      activeRepo: null,
+      portfolio: null,
+      epicView: null,
+      prefs,
+      generatedAt: new Date().toISOString(),
+      error: 'No Beads (.beads) repositories were found.',
+      errorCode: 'no_repos',
+    };
+    return {
+      content: [{ type: 'text', text: emptyPayload.error! }],
+      structuredContent: emptyPayload,
+    };
+  }
+
+  try {
+    const meta = await listRepoIssuesWithMeta(activeRepo, { allowStale: true });
+    const summary = buildRepoSummaryFromIssues(activeRepo, meta.issues);
+    const portfolio = buildPortfolio(meta.issues, { includeClosed });
+
+    const requestedEpicId =
+      typeof args.epicId === 'string' && args.epicId.trim()
+        ? args.epicId.trim()
+        : preferEpicIfAvailable
+          ? (state.lastEpicByRepo[activeRepo] ?? portfolio.epics[0]?.id)
+          : undefined;
+
+    let epicView = null;
+    if (requestedEpicId) {
+      try {
+        epicView = buildEpicRadar(meta.issues, requestedEpicId, { depthMode });
+      } catch (err) {
+        if (typeof args.epicId === 'string' && args.epicId.trim()) {
+          throw err;
+        }
+      }
+    }
+
+    const nextSummaries = { ...state.repoSummaries };
+    for (const r of repos) {
+      if (!r.countsPending) nextSummaries[r.path] = r;
+    }
+    nextSummaries[activeRepo] = summary;
+
+    await stateStore.update((cur) => ({
+      ...cur,
+      lastRepo: activeRepo,
+      lastEpicByRepo: epicView
+        ? { ...cur.lastEpicByRepo, [activeRepo]: epicView.epic.id }
+        : cur.lastEpicByRepo,
+      repoSummaries: { ...cur.repoSummaries, ...nextSummaries },
+    }));
+
+    const payload: RadarPayload = {
+      mode: epicView ? 'epic' : 'portfolio',
+      repos,
+      activeRepo,
+      portfolio,
+      epicView,
+      prefs,
+      generatedAt: new Date(meta.fetchedAt).toISOString(),
+      isStale: meta.isStale,
+      warning: meta.warning,
+    };
+
+    const text = epicView
+      ? formatEpicSummaryText(activeRepo, payload)
+      : formatPortfolioSummaryText(activeRepo, payload);
+
+    return {
+      content: [{ type: 'text', text }],
+      structuredContent: payload,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const errPayload: RadarPayload = {
+      mode: 'portfolio',
+      repos,
+      activeRepo,
+      portfolio: null,
+      epicView: null,
+      prefs,
+      generatedAt: new Date().toISOString(),
+      error: message,
+      errorCode: classifyError(err),
+    };
+    return {
+      content: [{ type: 'text', text: `Failed to load Beads data for ${activeRepo}: ${message}` }],
+      structuredContent: errPayload,
+      isError: true,
+    };
+  }
+}
+
+server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const { name, arguments: rawArgs } = request.params;
+  const args = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>;
+
+  if (name === 'open_beads_radar') {
+    return handleOpenRadar(args, false);
+  }
+
+  if (name === 'show_epic_inline') {
+    return handleOpenRadar(args, true);
+  }
+
+  if (name === 'app_list_repos') {
+    const state = await stateStore.load();
+    let customRepos = [...state.customRepos];
+    if (typeof args.addPath === 'string' && args.addPath.trim()) {
+      const resolved = path.resolve(args.addPath.trim());
+      if (!(await isBeadsRepo(resolved))) {
+        return {
+          content: [{ type: 'text', text: `No .beads directory found at ${resolved}` }],
+          structuredContent: { error: `No .beads directory found at ${resolved}` },
+          isError: true,
+        };
+      }
+      if (!customRepos.includes(resolved)) {
+        customRepos.push(resolved);
+        await stateStore.update((cur) => ({
+          ...cur,
+          customRepos: Array.from(new Set([...cur.customRepos, resolved])),
+        }));
+      }
+    }
+    const forceRefresh = Boolean(args.forceRefresh);
+    const repos = await discoverRepos(customRepos, {
+      activeRepo: state.lastRepo,
+      cachedSummaries: state.repoSummaries,
+      queryInactive: forceRefresh,
+      forceScan: forceRefresh,
+    });
+    if (forceRefresh) {
+      const updates: Record<string, RepoSummary> = {};
+      for (const r of repos) {
+        if (!r.countsPending) updates[r.path] = r;
+      }
+      await stateStore.update((cur) => ({
+        ...cur,
+        repoSummaries: { ...cur.repoSummaries, ...updates },
+      }));
+    }
+    return {
+      content: [{ type: 'text', text: `Found ${repos.length} Beads repositories.` }],
+      structuredContent: { repos, generatedAt: new Date().toISOString() },
+    };
+  }
+
+  if (name === 'app_get_portfolio') {
+    const workspaceRoot = path.resolve(String(args.workspaceRoot ?? ''));
+    const includeClosed = Boolean(args.includeClosed);
+    const forceRefresh = Boolean(args.forceRefresh);
+    try {
+      const meta = await listRepoIssuesWithMeta(workspaceRoot, {
+        forceRefresh,
+        allowStale: !forceRefresh,
+      });
+      const repoSummary = buildRepoSummaryFromIssues(workspaceRoot, meta.issues);
+      const portfolio = buildPortfolio(meta.issues, { includeClosed });
+      await Promise.all([
+        writeDiskPortfolioSnapshot(workspaceRoot, includeClosed, portfolio, repoSummary, meta.fetchedAt),
+        stateStore.update((cur) => ({
+          ...cur,
+          lastRepo: workspaceRoot,
+          repoSummaries: { ...cur.repoSummaries, [workspaceRoot]: repoSummary },
+          prefs: { ...cur.prefs, includeClosed },
+        })),
+      ]);
+      return {
+        content: [{ type: 'text', text: `Loaded ${portfolio.epics.length} epics.` }],
+        structuredContent: {
+          activeRepo: workspaceRoot,
+          portfolio,
+          repoSummary,
+          isStale: meta.isStale,
+          warning: meta.warning,
+          generatedAt: new Date(meta.fetchedAt).toISOString(),
+        },
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const errorCode = classifyError(err);
+      return {
+        content: [{ type: 'text', text: message }],
+        structuredContent: { error: message, errorCode },
+        isError: true,
+      };
+    }
+  }
+
+  if (name === 'app_get_epic') {
+    const workspaceRoot = path.resolve(String(args.workspaceRoot ?? ''));
+    const epicId = String(args.epicId ?? '').trim();
+    const depthMode: DepthMode =
+      args.depthMode === 'milestones' || args.depthMode === 'all' ? args.depthMode : 'auto';
+    const forceRefresh = Boolean(args.forceRefresh);
+    try {
+      const meta = await listRepoIssuesWithMeta(workspaceRoot, {
+        forceRefresh,
+        allowStale: !forceRefresh,
+      });
+      const repoSummary = buildRepoSummaryFromIssues(workspaceRoot, meta.issues);
+      const epicView = buildEpicRadar(meta.issues, epicId, { depthMode });
+      await stateStore.update((cur) => ({
+        ...cur,
+        lastRepo: workspaceRoot,
+        lastEpicByRepo: { ...cur.lastEpicByRepo, [workspaceRoot]: epicId },
+        repoSummaries: { ...cur.repoSummaries, [workspaceRoot]: repoSummary },
+      }));
+      return {
+        content: [{ type: 'text', text: `Loaded epic ${epicId}.` }],
+        structuredContent: {
+          activeRepo: workspaceRoot,
+          epicView,
+          repoSummary,
+          isStale: meta.isStale,
+          warning: meta.warning,
+          generatedAt: new Date(meta.fetchedAt).toISOString(),
+        },
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const errorCode = classifyError(err);
+      return {
+        content: [{ type: 'text', text: message }],
+        structuredContent: { error: message, errorCode },
+        isError: true,
+      };
+    }
+  }
+
+  if (name === 'app_get_issue_detail') {
+    const workspaceRoot = path.resolve(String(args.workspaceRoot ?? ''));
+    const issueId = String(args.issueId ?? '').trim();
+    const meta = await listRepoIssuesWithMeta(workspaceRoot, { allowStale: true });
+    const graph = buildHierarchyGraph(meta.issues);
+    const detail = await getIssueDetail(
+      workspaceRoot,
+      issueId,
+      (id, raw) =>
+        graph.effectiveStatusOf.get(id) ??
+        (raw === 'closed' ? 'closed' : raw === 'in_progress' ? 'in_progress' : 'ready'),
+      (id) => (graph.childrenOf.get(id)?.length ?? 0) > 0,
+    );
+    return {
+      content: [{ type: 'text', text: `${detail.id}: ${detail.title}` }],
+      structuredContent: { detail },
+    };
+  }
+
+  if (name === 'app_save_prefs') {
+    const next = await stateStore.update((cur) => {
+      const nextRepo =
+        args.lastRepo === null
+          ? null
+          : typeof args.lastRepo === 'string'
+            ? path.resolve(args.lastRepo)
+            : cur.lastRepo;
+      const nextEpicByRepo = { ...cur.lastEpicByRepo };
+      if (nextRepo && typeof args.lastEpicId === 'string' && args.lastEpicId.trim()) {
+        nextEpicByRepo[nextRepo] = args.lastEpicId.trim();
+      } else if (nextRepo && args.lastEpicId === null) {
+        delete nextEpicByRepo[nextRepo];
+      }
+      const patchPrefs =
+        args.prefs && typeof args.prefs === 'object' ? (args.prefs as Partial<RadarPrefs>) : {};
+      const nextPrefs: RadarPrefs = { ...cur.prefs, ...patchPrefs };
+      if (patchPrefs.locale !== undefined && patchPrefs.locale !== 'en' && patchPrefs.locale !== 'ru') {
+        nextPrefs.locale = cur.prefs.locale;
+      }
+      return {
+        ...cur,
+        lastRepo: nextRepo,
+        lastEpicByRepo: nextEpicByRepo,
+        prefs: nextPrefs,
+      };
+    });
+    return {
+      content: [{ type: 'text', text: 'Preferences saved.' }],
+      structuredContent: { prefs: next.prefs },
+    };
+  }
+
+  throw new Error(`Unknown tool: ${name}`);
+});
+
+async function warmUpOnBoot(): Promise<void> {
+  try {
+    const state = await stateStore.load();
+    if (state.lastRepo && (await isBeadsRepo(state.lastRepo))) {
+      const cached = await peekCachedIssues(state.lastRepo);
+      if (!cached || !cached.isFresh) {
+        refreshRepoInBackground(state.lastRepo);
+      }
+    }
+  } catch {
+    // non-fatal warm-up
+  }
+}
+
+async function main(): Promise<void> {
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  void warmUpOnBoot();
+}
+
+main().catch((err) => {
+  process.stderr.write(`beads-radar server fatal error: ${err instanceof Error ? err.stack : String(err)}\n`);
+  process.exit(1);
+});

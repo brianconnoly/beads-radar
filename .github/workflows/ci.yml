@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build bundle
+        run: npm run build
+
+      - name: Standalone zero-node_modules MCP smoke test
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const os = require("node:os");
+            const path = require("node:path");
+            const assert = require("node:assert/strict");
+            const { spawn } = require("node:child_process");
+
+            const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "br-ci-smoke-"));
+            const distDir = path.join(tmp, "dist");
+            const dataDir = path.join(tmp, "data");
+            fs.mkdirSync(distDir, { recursive: true });
+            fs.copyFileSync("dist/server.mjs", path.join(distDir, "server.mjs"));
+            fs.copyFileSync("dist/app.html", path.join(distDir, "app.html"));
+
+            const child = spawn(process.execPath, [path.join(distDir, "server.mjs"), "--data-dir", dataDir], {
+              stdio: ["pipe", "pipe", "pipe"],
+            });
+
+            let stdout = "";
+            let stderr = "";
+            child.stdout.on("data", (d) => { stdout += d.toString(); });
+            child.stderr.on("data", (d) => { stderr += d.toString(); });
+
+            const messages = [
+              { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "ci-smoke", version: "1.0.0" } } },
+              { jsonrpc: "2.0", method: "notifications/initialized" },
+              { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+              { jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://beads-radar/app.html" } }
+            ];
+            for (const m of messages) {
+              child.stdin.write(JSON.stringify(m) + "\n");
+            }
+            setTimeout(() => child.stdin.end(), 500);
+
+            child.on("close", (code) => {
+              fs.rmSync(tmp, { recursive: true, force: true });
+              assert.equal(code, 0, "server exited with " + code + ": " + stderr);
+              const lines = stdout.trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+              const initResp = lines.find((l) => l.id === 1);
+              const toolsResp = lines.find((l) => l.id === 2);
+              const resResp = lines.find((l) => l.id === 3);
+              assert.ok(initResp?.result?.serverInfo?.name === "beads-radar", "missing init");
+              assert.ok(toolsResp?.result?.tools?.some((t) => t.name === "open_beads_radar"), "missing open_beads_radar");
+              assert.ok(resResp?.result?.contents?.[0]?.text?.includes("<html"), "missing ui html");
+              console.log("Smoke test OK on", process.platform, process.version);
+            });
+          '
