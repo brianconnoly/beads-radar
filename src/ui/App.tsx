@@ -7,11 +7,19 @@ import {
 import { EpicView } from './components/EpicView.js';
 import { IssueDrawer } from './components/IssueDrawer.js';
 import { PortfolioView } from './components/PortfolioView.js';
+import {
+  BdNotFoundView,
+  DbErrorView,
+  HelpModal,
+  NoReposView,
+} from './components/SetupViews.js';
 import { EpicSkeleton, PortfolioSkeleton } from './components/Skeletons.js';
+import { getDemoEpicView, getDemoIssueDetail, getDemoPortfolio } from './demoData.js';
 import { detectLocale, I18nProvider, useI18n } from './i18n.js';
 import type {
   BdIssueDetail,
   DepthMode,
+  EnvironmentInfo,
   EpicRadarView,
   PortfolioSummary,
   RadarErrorCode,
@@ -34,9 +42,11 @@ function applyThemeContext(ctx: {
 
 class ToolError extends Error {
   readonly errorCode?: RadarErrorCode;
-  constructor(message: string, errorCode?: RadarErrorCode) {
+  readonly environment?: EnvironmentInfo;
+  constructor(message: string, errorCode?: RadarErrorCode, environment?: EnvironmentInfo) {
     super(message);
     this.errorCode = errorCode;
+    this.environment = environment;
   }
 }
 
@@ -63,6 +73,11 @@ interface RadarInnerProps {
   connected: boolean;
   loading: boolean;
   syncing: boolean;
+  checkingEnv: boolean;
+  demoMode: boolean;
+  showHelp: boolean;
+  setShowHelp: React.Dispatch<React.SetStateAction<boolean>>;
+  environment: EnvironmentInfo | null;
   error: string | null;
   errorCode: RadarErrorCode | null;
   warning: string | null;
@@ -78,6 +93,7 @@ interface RadarInnerProps {
   generatedAt: string | null;
   canMessage: boolean;
   canUpdateContext: boolean;
+  canOpenLinks: boolean;
   showAddRepo: boolean;
   setShowAddRepo: React.Dispatch<React.SetStateAction<boolean>>;
   addRepoPath: string;
@@ -93,6 +109,11 @@ interface RadarInnerProps {
   onAddRepo: (e: React.FormEvent) => Promise<void>;
   onUpdatePrefs: (patch: Partial<RadarPrefs>) => Promise<void>;
   onRefresh: () => Promise<void>;
+  onCheckEnvironment: (forceScan?: boolean) => Promise<void>;
+  onOpenHelp: () => void;
+  onToggleDemo: () => void;
+  onAskAgent: (prompt: string) => Promise<void>;
+  onOpenLink: (url: string) => Promise<void>;
   onLoadPortfolio: (repoPath: string, includeClosed: boolean, forceRefresh?: boolean) => Promise<void>;
   onOpenEpic: (
     epicId: string,
@@ -101,13 +122,17 @@ interface RadarInnerProps {
     forceRefresh?: boolean,
   ) => Promise<void>;
   onSendToContext: (detail: BdIssueDetail) => Promise<void>;
-  onDiscussInChat: (detail: BdIssueDetail, text: string) => Promise<void>;
 }
 
 const RadarShell: React.FC<RadarInnerProps> = ({
   connected,
   loading,
   syncing,
+  checkingEnv,
+  demoMode,
+  showHelp,
+  setShowHelp,
+  environment,
   error,
   errorCode,
   warning,
@@ -123,6 +148,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
   generatedAt,
   canMessage,
   canUpdateContext,
+  canOpenLinks,
   showAddRepo,
   setShowAddRepo,
   addRepoPath,
@@ -138,20 +164,34 @@ const RadarShell: React.FC<RadarInnerProps> = ({
   onAddRepo,
   onUpdatePrefs,
   onRefresh,
+  onCheckEnvironment,
+  onOpenHelp,
+  onToggleDemo,
+  onAskAgent,
+  onOpenLink,
   onLoadPortfolio,
   onOpenEpic,
   onSendToContext,
-  onDiscussInChat,
 }) => {
   const { locale, setLocale, t, formatClockTime } = useI18n();
   const isDagFill = mode === 'epic' && Boolean(epicView) && epicSubTab === 'dag';
-  const showBdNotFound = !loading && errorCode === 'bd_not_found';
+
+  const showBdNotFound = !demoMode && !loading && errorCode === 'bd_not_found';
   const showNoRepos =
+    !demoMode &&
     !loading &&
     !portfolio &&
     !epicView &&
     !showBdNotFound &&
     (errorCode === 'no_repos' || (connected && repos.length === 0 && !error));
+  const showDbError =
+    !demoMode &&
+    !loading &&
+    !portfolio &&
+    !epicView &&
+    !showBdNotFound &&
+    !showNoRepos &&
+    Boolean(error);
 
   return (
     <div className={isDagFill ? 'br-shell br-dag-fill' : 'br-shell'}>
@@ -166,7 +206,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
                 className={`br-seg-btn ${mode === 'portfolio' ? 'active' : ''}`}
                 onClick={() => {
                   setMode('portfolio');
-                  if (activeRepo && !portfolio) {
+                  if (!demoMode && activeRepo && !portfolio) {
                     void onLoadPortfolio(activeRepo, Boolean(prefs.includeClosed), false);
                   }
                 }}
@@ -185,7 +225,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
         </div>
 
         <div className="br-controls">
-          {repos.length > 0 && (
+          {!demoMode && repos.length > 0 && (
             <select
               className="br-select"
               value={activeRepo ?? ''}
@@ -205,32 +245,36 @@ const RadarShell: React.FC<RadarInnerProps> = ({
             </select>
           )}
 
-          <button
-            type="button"
-            className="br-btn"
-            onClick={() => setShowAddRepo((v) => !v)}
-            title={t.addProjectTitle}
-          >
-            {t.addProjectBtn}
-          </button>
+          {!demoMode && (
+            <>
+              <button
+                type="button"
+                className="br-btn"
+                onClick={() => setShowAddRepo((v) => !v)}
+                title={t.addProjectTitle}
+              >
+                {t.addProjectBtn}
+              </button>
 
-          <button
-            type="button"
-            className={`br-btn ${prefs.autoRefresh ? 'br-btn-active' : ''}`}
-            onClick={() => void onUpdatePrefs({ autoRefresh: !prefs.autoRefresh })}
-            title={t.autoTitle}
-          >
-            {prefs.autoRefresh ? t.autoActiveBtn : t.autoBtn}
-          </button>
+              <button
+                type="button"
+                className={`br-btn ${prefs.autoRefresh ? 'br-btn-active' : ''}`}
+                onClick={() => void onUpdatePrefs({ autoRefresh: !prefs.autoRefresh })}
+                title={t.autoTitle}
+              >
+                {prefs.autoRefresh ? t.autoActiveBtn : t.autoBtn}
+              </button>
 
-          <button
-            type="button"
-            className="br-btn"
-            onClick={() => void onRefresh()}
-            disabled={loading || syncing || !activeRepo}
-          >
-            {loading ? t.refreshingBtn : syncing ? t.syncingBtn : t.refreshBtn}
-          </button>
+              <button
+                type="button"
+                className="br-btn"
+                onClick={() => void onRefresh()}
+                disabled={loading || syncing || !activeRepo}
+              >
+                {loading ? t.refreshingBtn : syncing ? t.syncingBtn : t.refreshBtn}
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -241,17 +285,35 @@ const RadarShell: React.FC<RadarInnerProps> = ({
             {locale.toUpperCase()}
           </button>
 
-          {generatedAt && (
+          <button
+            type="button"
+            className={`br-btn ${showHelp ? 'br-btn-active' : ''}`}
+            onClick={onOpenHelp}
+            title={t.helpBtnTitle}
+            aria-label={t.helpBtnTitle}
+          >
+            ?
+          </button>
+
+          {!demoMode && generatedAt && (
             <span style={{ fontSize: 11, color: 'var(--br-text-faint)' }}>
               {formatClockTime(generatedAt)}
             </span>
           )}
         </div>
       </header>
-      {syncing && !loading && <div className="br-sync-bar" aria-hidden="true" />}
+      {demoMode && (
+        <div className="br-demo-banner">
+          <span>{t.demoBannerText}</span>
+          <button type="button" className="br-btn" onClick={onToggleDemo}>
+            {t.exitDemoBtn}
+          </button>
+        </div>
+      )}
+      {!demoMode && syncing && !loading && <div className="br-sync-bar" aria-hidden="true" />}
 
       <main className="br-main">
-        {showAddRepo && (
+        {!demoMode && showAddRepo && !showNoRepos && (
           <form
             onSubmit={onAddRepo}
             className="br-section"
@@ -274,66 +336,86 @@ const RadarShell: React.FC<RadarInnerProps> = ({
           </form>
         )}
 
-        {error && !showBdNotFound && !showNoRepos && <div className="br-banner-error">{error}</div>}
-        {warning && !error && <div className="br-banner-warn">{t.cachedWarning(warning)}</div>}
+        {!demoMode && error && !showBdNotFound && !showNoRepos && !showDbError && (
+          <div className="br-banner-error">{error}</div>
+        )}
+        {!demoMode && warning && !error && (
+          <div className="br-banner-warn">{t.cachedWarning(warning)}</div>
+        )}
 
-        {loading && mode === 'portfolio' && !portfolio && <PortfolioSkeleton />}
-        {loading && mode === 'epic' && !epicView && <EpicSkeleton />}
+        {!demoMode && loading && mode === 'portfolio' && !portfolio && <PortfolioSkeleton />}
+        {!demoMode && loading && mode === 'epic' && !epicView && <EpicSkeleton />}
 
         {showBdNotFound && (
-          <div className="br-onboarding">
-            <div className="br-onboarding-title">{t.bdNotFoundTitle}</div>
-            <div className="br-onboarding-desc">{t.bdNotFoundDesc}</div>
-            <div className="br-onboarding-code">{t.bdNotFoundHint}</div>
-            {error && (
-              <div style={{ fontSize: 11, color: 'var(--br-text-faint)' }}>{error}</div>
-            )}
-            <div className="br-onboarding-actions">
-              <button
-                type="button"
-                className="br-btn br-btn-primary"
-                onClick={() => void onRefresh()}
-                disabled={!activeRepo}
-              >
-                {t.retryBtn}
-              </button>
-            </div>
-          </div>
+          <BdNotFoundView
+            environment={environment}
+            error={error}
+            checkingEnv={checkingEnv}
+            canMessage={canMessage}
+            canOpenLinks={canOpenLinks}
+            onCheckAgain={() => void onCheckEnvironment(true)}
+            onAskAgent={(prompt) => void onAskAgent(prompt)}
+            onOpenDemo={onToggleDemo}
+            onOpenLink={(url) => void onOpenLink(url)}
+          />
         )}
 
         {showNoRepos && (
-          <div className="br-onboarding">
-            <div className="br-onboarding-title">{t.noReposTitle}</div>
-            <div className="br-onboarding-desc">{t.noReposDesc}</div>
-            <div className="br-onboarding-actions">
-              <button
-                type="button"
-                className="br-btn br-btn-primary"
-                onClick={() => setShowAddRepo(true)}
-              >
-                {t.addProjectNowBtn}
-              </button>
-            </div>
-          </div>
+          <NoReposView
+            environment={environment}
+            checkingEnv={checkingEnv}
+            canMessage={canMessage}
+            addRepoPath={addRepoPath}
+            onAddRepoPathChange={setAddRepoPath}
+            onSubmitAddRepo={(e) => void onAddRepo(e)}
+            onRescan={() => void onCheckEnvironment(true)}
+            onAskAgent={(prompt) => void onAskAgent(prompt)}
+            onOpenDemo={onToggleDemo}
+          />
         )}
 
-        {!loading && !portfolio && !epicView && !error && !showBdNotFound && !showNoRepos && (
-          <div className="br-empty">
-            {connected ? t.emptyNoData : t.emptyConnecting}
-          </div>
+        {showDbError && error && (
+          <DbErrorView
+            activeRepo={activeRepo}
+            error={error}
+            repos={repos}
+            canMessage={canMessage}
+            onRetry={() => void onRefresh()}
+            onSwitchRepo={(repoPath) => void onRepoChange(repoPath)}
+            onAskAgent={(prompt) => void onAskAgent(prompt)}
+            onOpenDemo={onToggleDemo}
+          />
         )}
+
+        {!demoMode &&
+          !loading &&
+          !portfolio &&
+          !epicView &&
+          !error &&
+          !showBdNotFound &&
+          !showNoRepos && (
+            <div className="br-empty">
+              {connected ? t.emptyNoData : t.emptyConnecting}
+            </div>
+          )}
 
         {mode === 'portfolio' && portfolio && (
           <PortfolioView
             portfolio={portfolio}
             includeClosed={Boolean(prefs.includeClosed)}
+            canMessage={!demoMode && canMessage}
             onToggleIncludeClosed={(next) => {
-              void onUpdatePrefs({ includeClosed: next });
-              if (activeRepo) {
-                void onLoadPortfolio(activeRepo, next, false);
+              if (demoMode) {
+                setPrefsLocalIncludeClosed(next);
+              } else {
+                void onUpdatePrefs({ includeClosed: next });
+                if (activeRepo) {
+                  void onLoadPortfolio(activeRepo, next, false);
+                }
               }
             }}
             onOpenEpic={(epicId, focusId) => void onOpenEpic(epicId, focusId)}
+            onAskAgent={(prompt) => void onAskAgent(prompt)}
           />
         )}
 
@@ -346,7 +428,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
             showSoftEdges={Boolean(prefs.showSoftEdges)}
             onBackToPortfolio={() => {
               setMode('portfolio');
-              if (activeRepo && !portfolio) {
+              if (!demoMode && activeRepo && !portfolio) {
                 void onLoadPortfolio(activeRepo, Boolean(prefs.includeClosed), false);
               }
             }}
@@ -365,18 +447,34 @@ const RadarShell: React.FC<RadarInnerProps> = ({
         detail={issueDetail}
         loading={detailLoading}
         error={detailError}
-        canMessage={canMessage}
-        canUpdateContext={canUpdateContext}
+        canMessage={!demoMode && canMessage}
+        canUpdateContext={!demoMode && canUpdateContext}
         onClose={() => setSelectedIssueId(null)}
         onSelectIssue={(id) => setSelectedIssueId(id)}
         onOpenAsEpic={(id) => void onOpenEpic(id)}
         onSendToContext={(d) => void onSendToContext(d)}
         onDiscussInChat={(d) =>
-          void onDiscussInChat(d, t.discussPrompt(d.id, d.title, d.effectiveStatus))
+          void onAskAgent(t.discussPrompt(d.id, d.title, d.effectiveStatus))
         }
+      />
+
+      <HelpModal
+        open={showHelp}
+        environment={environment}
+        checkingEnv={checkingEnv}
+        demoMode={demoMode}
+        canOpenLinks={canOpenLinks}
+        onClose={() => setShowHelp(false)}
+        onRecheckEnv={() => void onCheckEnvironment(true)}
+        onToggleDemo={onToggleDemo}
+        onOpenLink={(url) => void onOpenLink(url)}
       />
     </div>
   );
+
+  function setPrefsLocalIncludeClosed(next: boolean) {
+    void onUpdatePrefs({ includeClosed: next });
+  }
 };
 
 export const AppRoot: React.FC = () => {
@@ -384,6 +482,11 @@ export const AppRoot: React.FC = () => {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [checkingEnv, setCheckingEnv] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [environment, setEnvironment] = useState<EnvironmentInfo | null>(null);
+
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<RadarErrorCode | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -405,6 +508,7 @@ export const AppRoot: React.FC = () => {
 
   const [canMessage, setCanMessage] = useState(false);
   const [canUpdateContext, setCanUpdateContext] = useState(false);
+  const [canOpenLinks, setCanOpenLinks] = useState(false);
 
   const [showAddRepo, setShowAddRepo] = useState(false);
   const [addRepoPath, setAddRepoPath] = useState('');
@@ -414,6 +518,8 @@ export const AppRoot: React.FC = () => {
   const [issueDetail, setIssueDetail] = useState<BdIssueDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+
+  const effectiveLocale = prefs.locale ?? detectLocale(hostLocale);
 
   const mergeRepoSummary = useCallback((summary?: RepoSummary) => {
     if (!summary) return;
@@ -432,13 +538,13 @@ export const AppRoot: React.FC = () => {
     const result = await app.callServerTool({ name, arguments: args });
     if (result.isError) {
       const structured = result.structuredContent as
-        | { error?: string; errorCode?: RadarErrorCode }
+        | { error?: string; errorCode?: RadarErrorCode; environment?: EnvironmentInfo }
         | undefined;
       const msg =
         structured?.error ??
         result.content?.find((c) => c.type === 'text')?.text ??
         `Tool ${name} failed`;
-      throw new ToolError(msg, structured?.errorCode);
+      throw new ToolError(msg, structured?.errorCode, structured?.environment);
     }
     return (result.structuredContent ?? {}) as T;
   }, []);
@@ -524,6 +630,9 @@ export const AppRoot: React.FC = () => {
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         setErrorCode(inferErrorCode(err));
+        if (err instanceof ToolError && err.environment) {
+          setEnvironment(err.environment);
+        }
       } finally {
         setLoading(false);
       }
@@ -539,6 +648,16 @@ export const AppRoot: React.FC = () => {
       forceRefresh = false,
       repoOverride?: string,
     ) => {
+      if (demoMode) {
+        const depth = depthModeOverride ?? prefs.depthMode ?? 'auto';
+        setEpicView(getDemoEpicView(effectiveLocale, epicId, depth));
+        setMode('epic');
+        setSelectedIssueId(null);
+        setIssueDetail(null);
+        setPinnedNodeId(focusIssueId ?? null);
+        return;
+      }
+
       const targetRepo = repoOverride ?? activeRepo;
       if (!targetRepo) return;
       setLoading(true);
@@ -566,23 +685,93 @@ export const AppRoot: React.FC = () => {
         mergeRepoSummary(res.repoSummary);
         setSelectedIssueId(null);
         setIssueDetail(null);
-        if (focusIssueId) {
-          setPinnedNodeId(focusIssueId);
-        } else {
-          setPinnedNodeId(null);
-        }
+        setPinnedNodeId(focusIssueId ?? null);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         setErrorCode(inferErrorCode(err));
+        if (err instanceof ToolError && err.environment) {
+          setEnvironment(err.environment);
+        }
       } finally {
         setLoading(false);
       }
     },
-    [activeRepo, callTool, mergeRepoSummary, prefs.depthMode],
+    [demoMode, effectiveLocale, activeRepo, callTool, mergeRepoSummary, prefs.depthMode],
   );
+
+  const handleCheckEnvironment = useCallback(
+    async (forceScan = true) => {
+      if (!appRef.current) return;
+      setCheckingEnv(true);
+      try {
+        const res = await callTool<{
+          environment: EnvironmentInfo;
+          repos: RepoSummary[];
+        }>('app_check_environment', { forceScan });
+        setEnvironment(res.environment);
+        setRepos(res.repos ?? []);
+        if (!res.environment.bdInstalled) {
+          setErrorCode('bd_not_found');
+          setError(res.environment.bdError ?? 'bd CLI not found in PATH');
+          return;
+        }
+        const target =
+          res.repos.find((r) => r.path === activeRepo) ??
+          res.repos.find((r) => r.healthy) ??
+          res.repos[0];
+        if (target && !demoMode) {
+          setError(null);
+          setErrorCode(null);
+          await loadPortfolio(target.path, Boolean(prefs.includeClosed), true);
+        } else if (!demoMode) {
+          setError('No Beads (.beads) repositories were found.');
+          setErrorCode('no_repos');
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setCheckingEnv(false);
+      }
+    },
+    [callTool, activeRepo, demoMode, loadPortfolio, prefs.includeClosed],
+  );
+
+  const handleToggleDemo = useCallback(() => {
+    if (demoMode) {
+      setDemoMode(false);
+      setPortfolio(null);
+      setEpicView(null);
+      setMode('portfolio');
+      setPinnedNodeId(null);
+      setSelectedIssueId(null);
+      setIssueDetail(null);
+      setError(null);
+      setErrorCode(null);
+      if (activeRepo) {
+        void loadPortfolio(activeRepo, Boolean(prefs.includeClosed), false);
+      } else {
+        void handleCheckEnvironment(false);
+      }
+      return;
+    }
+
+    setDemoMode(true);
+    setShowAddRepo(false);
+    setError(null);
+    setErrorCode(null);
+    setWarning(null);
+    setLoading(false);
+    setPinnedNodeId(null);
+    setSelectedIssueId(null);
+    setIssueDetail(null);
+    setMode('portfolio');
+    setPortfolio(getDemoPortfolio(effectiveLocale, Boolean(prefs.includeClosed)));
+    setEpicView(null);
+  }, [demoMode, activeRepo, prefs.includeClosed, effectiveLocale, loadPortfolio, handleCheckEnvironment]);
 
   const applyPayload = useCallback(
     (payload: RadarPayload) => {
+      setDemoMode(false);
       setRepos(payload.repos ?? []);
       setActiveRepo(payload.activeRepo ?? null);
       setPortfolio(payload.portfolio ?? null);
@@ -595,6 +784,9 @@ export const AppRoot: React.FC = () => {
       setMode(nextMode);
       if (payload.prefs) {
         setPrefs((prev) => ({ ...prev, ...payload.prefs }));
+      }
+      if (payload.environment) {
+        setEnvironment(payload.environment);
       }
       setGeneratedAt(payload.generatedAt ?? new Date().toISOString());
       setError(payload.error ?? null);
@@ -631,6 +823,20 @@ export const AppRoot: React.FC = () => {
     },
     [silentRefresh, openEpic, loadPortfolio],
   );
+
+  // Recompute demo views cleanly whenever locale or includeClosed changes in demo mode
+  useEffect(() => {
+    if (!demoMode) return;
+    setPortfolio(getDemoPortfolio(effectiveLocale, Boolean(prefs.includeClosed)));
+    setEpicView((cur) =>
+      cur
+        ? getDemoEpicView(effectiveLocale, cur.epic.id, cur.depthModeRequested)
+        : null,
+    );
+    if (selectedIssueId) {
+      setIssueDetail(getDemoIssueDetail(effectiveLocale, selectedIssueId));
+    }
+  }, [demoMode, effectiveLocale, prefs.includeClosed, selectedIssueId]);
 
   useEffect(() => {
     const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {});
@@ -679,6 +885,7 @@ export const AppRoot: React.FC = () => {
         const caps = app.getHostCapabilities();
         setCanMessage(Boolean(caps?.message));
         setCanUpdateContext(Boolean(caps?.updateModelContext));
+        setCanOpenLinks(Boolean(caps?.openLinks));
       })
       .catch((err) => {
         if (disposed) return;
@@ -692,29 +899,50 @@ export const AppRoot: React.FC = () => {
   }, [applyPayload]);
 
   const handleRefresh = useCallback(async () => {
-    if (!activeRepo) return;
+    if (demoMode) return;
+    if (!activeRepo) {
+      await handleCheckEnvironment(true);
+      return;
+    }
     if (mode === 'epic' && epicView) {
       await openEpic(epicView.epic.id, selectedIssueId ?? undefined, epicView.depthModeRequested, true);
     } else {
       await loadPortfolio(activeRepo, Boolean(prefs.includeClosed), true);
     }
-  }, [activeRepo, mode, epicView, selectedIssueId, openEpic, loadPortfolio, prefs.includeClosed]);
+  }, [
+    demoMode,
+    activeRepo,
+    mode,
+    epicView,
+    selectedIssueId,
+    openEpic,
+    loadPortfolio,
+    prefs.includeClosed,
+    handleCheckEnvironment,
+  ]);
 
   useEffect(() => {
-    if (!prefs.autoRefresh || !connected || !activeRepo) return;
+    if (demoMode || !prefs.autoRefresh || !connected || !activeRepo) return;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       void handleRefresh();
     }, 30_000);
     return () => window.clearInterval(timer);
-  }, [prefs.autoRefresh, connected, activeRepo, handleRefresh]);
+  }, [demoMode, prefs.autoRefresh, connected, activeRepo, handleRefresh]);
 
   useEffect(() => {
-    if (!selectedIssueId || !activeRepo) {
+    if (!selectedIssueId) {
       setIssueDetail(null);
       setDetailError(null);
       return;
     }
+    if (demoMode) {
+      setDetailLoading(false);
+      setDetailError(null);
+      setIssueDetail(getDemoIssueDetail(effectiveLocale, selectedIssueId));
+      return;
+    }
+    if (!activeRepo) return;
     let cancelled = false;
     setDetailLoading(true);
     setDetailError(null);
@@ -740,7 +968,7 @@ export const AppRoot: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedIssueId, activeRepo, callTool]);
+  }, [selectedIssueId, demoMode, effectiveLocale, activeRepo, callTool]);
 
   const handleRepoChange = async (nextRepo: string) => {
     const selected = repos.find((r) => r.path === nextRepo);
@@ -778,6 +1006,9 @@ export const AppRoot: React.FC = () => {
   const updatePrefs = async (patch: Partial<RadarPrefs>) => {
     const next = { ...prefs, ...patch };
     setPrefs(next);
+    if (demoMode && patch.locale === undefined && patch.showSoftEdges === undefined) {
+      return;
+    }
     try {
       await callTool('app_save_prefs', { prefs: patch });
     } catch {
@@ -787,7 +1018,7 @@ export const AppRoot: React.FC = () => {
 
   const handleSendToContext = async (detail: BdIssueDetail) => {
     const app = appRef.current;
-    if (!app || !canUpdateContext) return;
+    if (!app || !canUpdateContext || demoMode) return;
     const text = [
       `Bead ${detail.id} (${detail.issue_type}, ${detail.effectiveStatus}, P${detail.priority}): ${detail.title}`,
       detail.assignee ? `Assignee: ${detail.assignee}` : null,
@@ -812,16 +1043,37 @@ export const AppRoot: React.FC = () => {
     });
   };
 
-  const handleDiscussInChat = async (_detail: BdIssueDetail, text: string) => {
+  const handleAskAgent = async (prompt: string) => {
     const app = appRef.current;
     if (!app || !canMessage) return;
     await app.sendMessage({
       role: 'user',
-      content: [{ type: 'text', text }],
+      content: [{ type: 'text', text: prompt }],
     });
   };
 
-  const effectiveLocale = prefs.locale ?? detectLocale(hostLocale);
+  const handleOpenLink = async (url: string) => {
+    const app = appRef.current;
+    if (!app || !canOpenLinks) return;
+    await app.openLink({ url });
+  };
+
+  const handleOpenHelp = () => {
+    setShowHelp(true);
+    if (!environment && connected && appRef.current) {
+      void callTool<{ environment: EnvironmentInfo; repos: RepoSummary[] }>(
+        'app_check_environment',
+        { forceScan: false },
+      )
+        .then((res) => {
+          setEnvironment(res.environment);
+          if (res.repos && res.repos.length > 0 && repos.length === 0) {
+            setRepos(res.repos);
+          }
+        })
+        .catch(() => {});
+    }
+  };
 
   return (
     <I18nProvider
@@ -832,6 +1084,11 @@ export const AppRoot: React.FC = () => {
         connected={connected}
         loading={loading}
         syncing={syncing}
+        checkingEnv={checkingEnv}
+        demoMode={demoMode}
+        showHelp={showHelp}
+        setShowHelp={setShowHelp}
+        environment={environment}
         error={error}
         errorCode={errorCode}
         warning={warning}
@@ -847,6 +1104,7 @@ export const AppRoot: React.FC = () => {
         generatedAt={generatedAt}
         canMessage={canMessage}
         canUpdateContext={canUpdateContext}
+        canOpenLinks={canOpenLinks}
         showAddRepo={showAddRepo}
         setShowAddRepo={setShowAddRepo}
         addRepoPath={addRepoPath}
@@ -862,10 +1120,14 @@ export const AppRoot: React.FC = () => {
         onAddRepo={handleAddRepo}
         onUpdatePrefs={updatePrefs}
         onRefresh={handleRefresh}
+        onCheckEnvironment={handleCheckEnvironment}
+        onOpenHelp={handleOpenHelp}
+        onToggleDemo={handleToggleDemo}
+        onAskAgent={handleAskAgent}
+        onOpenLink={handleOpenLink}
         onLoadPortfolio={loadPortfolio}
         onOpenEpic={openEpic}
         onSendToContext={handleSendToContext}
-        onDiscussInChat={handleDiscussInChat}
       />
     </I18nProvider>
   );

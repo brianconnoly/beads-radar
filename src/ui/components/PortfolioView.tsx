@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useI18n } from '../i18n.js';
 import type { PortfolioEpicCard, PortfolioSummary } from '../types.js';
+import { CopyCommandBox } from './SetupViews.js';
 import {
   FreshnessBadge,
   MiniWaveSparkline,
@@ -12,8 +13,10 @@ import {
 interface PortfolioViewProps {
   portfolio: PortfolioSummary;
   includeClosed: boolean;
+  canMessage?: boolean;
   onToggleIncludeClosed: (next: boolean) => void;
   onOpenEpic: (epicId: string, focusIssueId?: string) => void;
+  onAskAgent?: (prompt: string) => void;
 }
 
 type FilterMode = 'live_only' | 'all_open' | 'active_only' | 'with_closed';
@@ -21,8 +24,10 @@ type FilterMode = 'live_only' | 'all_open' | 'active_only' | 'with_closed';
 export const PortfolioView: React.FC<PortfolioViewProps> = ({
   portfolio,
   includeClosed,
+  canMessage,
   onToggleIncludeClosed,
   onOpenEpic,
+  onAskAgent,
 }) => {
   const { t, formatShortTime } = useI18n();
   const [search, setSearch] = useState('');
@@ -243,6 +248,21 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         <div className="br-onboarding">
           <div className="br-onboarding-title">{t.noEpicsInRepoTitle}</div>
           <div className="br-onboarding-desc">{t.noEpicsInRepoDesc(kpis.totalIssues)}</div>
+          <CopyCommandBox
+            command='bd create --type=epic "My first epic"'
+            caption={t.createFirstEpicLabel}
+          />
+          {canMessage && onAskAgent && kpis.totalIssues > 0 && (
+            <div className="br-onboarding-actions">
+              <button
+                type="button"
+                className="br-btn"
+                onClick={() => onAskAgent(t.askAgentCreateEpicsPrompt)}
+              >
+                {t.askAgentCreateEpicsBtn}
+              </button>
+            </div>
+          )}
         </div>
       ) : filteredEpics.length === 0 ? (
         <div className="br-empty">

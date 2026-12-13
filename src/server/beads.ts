@@ -10,6 +10,8 @@ import type {
   BdIssueDetail,
   BdIssueDetailLink,
   EffectiveStatus,
+  EnvironmentInfo,
+  HostPlatform,
   PortfolioSummary,
   RepoSummary,
 } from './types.js';
@@ -221,7 +223,7 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function buildBdEnv(): NodeJS.ProcessEnv {
+export function getBdSearchPaths(): string[] {
   const home = os.homedir();
   const extra =
     process.platform === 'win32'
@@ -243,10 +245,13 @@ function buildBdEnv(): NodeJS.ProcessEnv {
           '/bin',
         ];
   const existing = process.env.PATH ? process.env.PATH.split(path.delimiter) : [];
-  const merged = Array.from(new Set([...extra, ...existing].filter(Boolean)));
+  return Array.from(new Set([...extra, ...existing].filter(Boolean)));
+}
+
+function buildBdEnv(): NodeJS.ProcessEnv {
   return {
     ...process.env,
-    PATH: merged.join(path.delimiter),
+    PATH: getBdSearchPaths().join(path.delimiter),
     NO_COLOR: '1',
     CLICOLOR: '0',
   };
@@ -258,6 +263,81 @@ export function isBdNotFoundError(err: unknown): boolean {
   if (e.code === 'ENOENT') return true;
   const msg = typeof e.message === 'string' ? e.message : '';
   return /spawn\s+bd(\.exe)?\s+ENOENT/i.test(msg);
+}
+
+export function getActiveScanRoots(): { scanRoots: string[]; envScanRootsSet: boolean } {
+  const home = os.homedir();
+  const envRoots = (process.env.BEADS_SCAN_ROOTS ?? '')
+    .split(path.delimiter)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (envRoots.length > 0) {
+    return { scanRoots: Array.from(new Set(envRoots)), envScanRootsSet: true };
+  }
+
+  const cwd = process.cwd();
+  const cwdRoot = path.parse(cwd).root;
+  const defaultRoots = Array.from(
+    new Set(
+      [
+        cwd && cwd !== home && cwd !== cwdRoot ? cwd : '',
+        path.join(home, 'Projects'),
+        path.join(home, 'projects'),
+        path.join(home, 'code'),
+        path.join(home, 'src'),
+        path.join(home, 'dev'),
+        path.join(home, 'workspace'),
+      ].filter(Boolean),
+    ),
+  );
+
+  return { scanRoots: defaultRoots, envScanRootsSet: false };
+}
+
+function detectHostPlatform(): HostPlatform {
+  if (process.platform === 'darwin') return 'darwin';
+  if (process.platform === 'linux') return 'linux';
+  if (process.platform === 'win32') return 'win32';
+  return 'other';
+}
+
+export async function checkBdEnvironment(): Promise<EnvironmentInfo> {
+  const platform = detectHostPlatform();
+  const searchedPaths = getBdSearchPaths();
+  const { scanRoots, envScanRootsSet } = getActiveScanRoots();
+
+  try {
+    const { stdout, stderr } = await execFileAsync('bd', ['--version'], {
+      env: buildBdEnv(),
+      maxBuffer: 1024 * 1024,
+      timeout: 5_000,
+    });
+    const combined = `${stdout ?? ''}\n${stderr ?? ''}`
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find(Boolean);
+    return {
+      platform,
+      bdInstalled: true,
+      bdVersion: combined || 'installed',
+      searchedPaths,
+      scanRoots,
+      envScanRootsSet,
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const firstLine = rawMsg.split(/\r?\n/)[0]?.trim() || 'bd check failed';
+    return {
+      platform,
+      bdInstalled: !isBdNotFoundError(err),
+      bdVersion: null,
+      bdError: firstLine,
+      searchedPaths,
+      scanRoots,
+      envScanRootsSet,
+    };
+  }
 }
 
 export async function execBdJson<T>(repoPath: string, args: string[]): Promise<T> {
@@ -458,29 +538,7 @@ export async function discoverRepoPaths(
   customRepos: string[] = [],
   forceScan = false,
 ): Promise<string[]> {
-  const home = os.homedir();
-  const envRoots = (process.env.BEADS_SCAN_ROOTS ?? '')
-    .split(path.delimiter)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  const cwd = process.cwd();
-  const cwdRoot = path.parse(cwd).root;
-  const defaultRoots = Array.from(
-    new Set(
-      [
-        cwd && cwd !== home && cwd !== cwdRoot ? cwd : '',
-        path.join(home, 'Projects'),
-        path.join(home, 'projects'),
-        path.join(home, 'code'),
-        path.join(home, 'src'),
-        path.join(home, 'dev'),
-        path.join(home, 'workspace'),
-      ].filter(Boolean),
-    ),
-  );
-
-  const scanRoots = envRoots.length > 0 ? envRoots : defaultRoots;
+  const { scanRoots } = getActiveScanRoots();
   const rootsKey = scanRoots.join('|');
   const now = Date.now();
 

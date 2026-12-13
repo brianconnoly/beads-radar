@@ -23,6 +23,18 @@ export type Locale = 'en' | 'ru';
 
 export type RadarErrorCode = 'bd_not_found' | 'no_repos' | 'db_error' | 'unknown';
 
+export type HostPlatform = 'darwin' | 'linux' | 'win32' | 'other';
+
+export interface EnvironmentInfo {
+  platform: HostPlatform;
+  bdInstalled: boolean;
+  bdVersion: string | null;
+  bdError?: string;
+  searchedPaths: string[];
+  scanRoots: string[];
+  envScanRootsSet: boolean;
+}
+
 export interface BdDependency {
   issue_id: string;
   depends_on_id: string;
@@ -358,4 +370,5 @@ export interface RadarPayload {
   warning?: string;
   error?: string;
   errorCode?: RadarErrorCode;
+  environment?: EnvironmentInfo;
 }

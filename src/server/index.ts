@@ -12,6 +12,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import {
   buildRepoSummaryFromIssues,
+  checkBdEnvironment,
   discoverRepos,
   getIssueDetail,
   isBdNotFoundError,
@@ -344,6 +345,23 @@ const APP_ONLY_TOOLS = [
     },
   },
   {
+    name: 'app_check_environment',
+    title: 'Check Beads Environment',
+    description: 'Verify bd CLI installation, version, search paths, and discovered Beads repositories.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        forceScan: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        visibility: ['app'],
+      },
+    },
+  },
+  {
     name: 'app_save_prefs',
     title: 'Save UI Preferences',
     description: 'Persist selected repository, epic, and UI view preferences.',
@@ -604,6 +622,11 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
   activeRepo = pickActiveRepo(requestedRoot, state.lastRepo, repos);
 
   if (!activeRepo) {
+    const environment = await checkBdEnvironment();
+    const errorCode = environment.bdInstalled ? 'no_repos' : 'bd_not_found';
+    const errorMsg = environment.bdInstalled
+      ? 'No Beads (.beads) repositories were found.'
+      : 'Beads CLI (bd) was not found in PATH.';
     const emptyPayload: RadarPayload = {
       mode: 'portfolio',
       repos,
@@ -612,8 +635,9 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
       epicView: null,
       prefs,
       generatedAt: new Date().toISOString(),
-      error: 'No Beads (.beads) repositories were found.',
-      errorCode: 'no_repos',
+      error: errorMsg,
+      errorCode,
+      environment,
     };
     return {
       content: [{ type: 'text', text: emptyPayload.error! }],
@@ -681,6 +705,7 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const environment = await checkBdEnvironment().catch(() => undefined);
     const errPayload: RadarPayload = {
       mode: 'portfolio',
       repos,
@@ -691,6 +716,7 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
       generatedAt: new Date().toISOString(),
       error: message,
       errorCode: classifyError(err),
+      environment,
     };
     return {
       content: [{ type: 'text', text: `Failed to load Beads data for ${activeRepo}: ${message}` }],
@@ -789,9 +815,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const errorCode = classifyError(err);
+      const environment = await checkBdEnvironment().catch(() => undefined);
       return {
         content: [{ type: 'text', text: message }],
-        structuredContent: { error: message, errorCode },
+        structuredContent: { error: message, errorCode, environment },
         isError: true,
       };
     }
@@ -830,12 +857,42 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const errorCode = classifyError(err);
+      const environment = await checkBdEnvironment().catch(() => undefined);
       return {
         content: [{ type: 'text', text: message }],
-        structuredContent: { error: message, errorCode },
+        structuredContent: { error: message, errorCode, environment },
         isError: true,
       };
     }
+  }
+
+  if (name === 'app_check_environment') {
+    const state = await stateStore.load();
+    const forceScan = Boolean(args.forceScan);
+    const [environment, repos] = await Promise.all([
+      checkBdEnvironment(),
+      discoverRepos(state.customRepos, {
+        activeRepo: state.lastRepo,
+        cachedSummaries: state.repoSummaries,
+        queryInactive: false,
+        forceScan,
+      }),
+    ]);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: environment.bdInstalled
+            ? `bd ready (${environment.bdVersion ?? 'installed'}), ${repos.length} repos discovered.`
+            : 'bd CLI not found in PATH.',
+        },
+      ],
+      structuredContent: {
+        environment,
+        repos,
+        generatedAt: new Date().toISOString(),
+      },
+    };
   }
 
   if (name === 'app_get_issue_detail') {

@@ -5,8 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildRepoSummaryFromIssues,
+  checkBdEnvironment,
   compactIssueBrief,
   discoverRepoPaths,
+  getActiveScanRoots,
+  getBdSearchPaths,
   isBdNotFoundError,
   readDiskPortfolioSnapshot,
   setCacheDir,
@@ -127,5 +130,37 @@ test('discoverRepoPaths uses BEADS_SCAN_ROOTS with path.delimiter and ignores no
       process.env.BEADS_SCAN_ROOTS = prevEnv;
     }
     await fs.rm(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('getActiveScanRoots and getBdSearchPaths return safe defaults and respect BEADS_SCAN_ROOTS', async () => {
+  const prevEnv = process.env.BEADS_SCAN_ROOTS;
+  try {
+    delete process.env.BEADS_SCAN_ROOTS;
+    const defaults = getActiveScanRoots();
+    assert.equal(defaults.envScanRootsSet, false);
+    assert.ok(defaults.scanRoots.length > 0);
+    assert.equal(defaults.scanRoots.includes(os.homedir()), false);
+    assert.equal(defaults.scanRoots.includes(path.parse(process.cwd()).root), false);
+
+    process.env.BEADS_SCAN_ROOTS = ['/tmp/a', '/tmp/b'].join(path.delimiter);
+    const custom = getActiveScanRoots();
+    assert.equal(custom.envScanRootsSet, true);
+    assert.deepEqual(custom.scanRoots, ['/tmp/a', '/tmp/b']);
+
+    const searchPaths = getBdSearchPaths();
+    assert.ok(searchPaths.length > 0);
+
+    const envInfo = await checkBdEnvironment();
+    assert.ok(['darwin', 'linux', 'win32', 'other'].includes(envInfo.platform));
+    assert.equal(typeof envInfo.bdInstalled, 'boolean');
+    assert.ok(Array.isArray(envInfo.searchedPaths));
+    assert.ok(Array.isArray(envInfo.scanRoots));
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.BEADS_SCAN_ROOTS;
+    } else {
+      process.env.BEADS_SCAN_ROOTS = prevEnv;
+    }
   }
 });

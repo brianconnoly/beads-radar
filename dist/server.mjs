@@ -17199,7 +17199,7 @@ function isTransientBdError(err) {
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-function buildBdEnv() {
+function getBdSearchPaths() {
   const home = os.homedir();
   const extra = process.platform === "win32" ? [
     path.join(home, ".local", "bin"),
@@ -17218,10 +17218,12 @@ function buildBdEnv() {
     "/bin"
   ];
   const existing = process.env.PATH ? process.env.PATH.split(path.delimiter) : [];
-  const merged = Array.from(new Set([...extra, ...existing].filter(Boolean)));
+  return Array.from(new Set([...extra, ...existing].filter(Boolean)));
+}
+function buildBdEnv() {
   return {
     ...process.env,
-    PATH: merged.join(path.delimiter),
+    PATH: getBdSearchPaths().join(path.delimiter),
     NO_COLOR: "1",
     CLICOLOR: "0"
   };
@@ -17232,6 +17234,69 @@ function isBdNotFoundError(err) {
   if (e.code === "ENOENT") return true;
   const msg = typeof e.message === "string" ? e.message : "";
   return /spawn\s+bd(\.exe)?\s+ENOENT/i.test(msg);
+}
+function getActiveScanRoots() {
+  const home = os.homedir();
+  const envRoots = (process.env.BEADS_SCAN_ROOTS ?? "").split(path.delimiter).map((s) => s.trim()).filter(Boolean);
+  if (envRoots.length > 0) {
+    return { scanRoots: Array.from(new Set(envRoots)), envScanRootsSet: true };
+  }
+  const cwd = process.cwd();
+  const cwdRoot = path.parse(cwd).root;
+  const defaultRoots = Array.from(
+    new Set(
+      [
+        cwd && cwd !== home && cwd !== cwdRoot ? cwd : "",
+        path.join(home, "Projects"),
+        path.join(home, "projects"),
+        path.join(home, "code"),
+        path.join(home, "src"),
+        path.join(home, "dev"),
+        path.join(home, "workspace")
+      ].filter(Boolean)
+    )
+  );
+  return { scanRoots: defaultRoots, envScanRootsSet: false };
+}
+function detectHostPlatform() {
+  if (process.platform === "darwin") return "darwin";
+  if (process.platform === "linux") return "linux";
+  if (process.platform === "win32") return "win32";
+  return "other";
+}
+async function checkBdEnvironment() {
+  const platform = detectHostPlatform();
+  const searchedPaths = getBdSearchPaths();
+  const { scanRoots, envScanRootsSet } = getActiveScanRoots();
+  try {
+    const { stdout, stderr } = await execFileAsync("bd", ["--version"], {
+      env: buildBdEnv(),
+      maxBuffer: 1024 * 1024,
+      timeout: 5e3
+    });
+    const combined = `${stdout ?? ""}
+${stderr ?? ""}`.split(/\r?\n/).map((l) => l.trim()).find(Boolean);
+    return {
+      platform,
+      bdInstalled: true,
+      bdVersion: combined || "installed",
+      searchedPaths,
+      scanRoots,
+      envScanRootsSet
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const firstLine = rawMsg.split(/\r?\n/)[0]?.trim() || "bd check failed";
+    return {
+      platform,
+      bdInstalled: !isBdNotFoundError(err),
+      bdVersion: null,
+      bdError: firstLine,
+      searchedPaths,
+      scanRoots,
+      envScanRootsSet
+    };
+  }
 }
 async function execBdJson(repoPath, args) {
   let lastErr;
@@ -17388,24 +17453,7 @@ async function scanDirForBeads(root, depth, maxDepth, found) {
   );
 }
 async function discoverRepoPaths(customRepos = [], forceScan = false) {
-  const home = os.homedir();
-  const envRoots = (process.env.BEADS_SCAN_ROOTS ?? "").split(path.delimiter).map((s) => s.trim()).filter(Boolean);
-  const cwd = process.cwd();
-  const cwdRoot = path.parse(cwd).root;
-  const defaultRoots = Array.from(
-    new Set(
-      [
-        cwd && cwd !== home && cwd !== cwdRoot ? cwd : "",
-        path.join(home, "Projects"),
-        path.join(home, "projects"),
-        path.join(home, "code"),
-        path.join(home, "src"),
-        path.join(home, "dev"),
-        path.join(home, "workspace")
-      ].filter(Boolean)
-    )
-  );
-  const scanRoots = envRoots.length > 0 ? envRoots : defaultRoots;
+  const { scanRoots } = getActiveScanRoots();
   const rootsKey = scanRoots.join("|");
   const now = Date.now();
   let scannedPaths;
@@ -18987,6 +19035,23 @@ var APP_ONLY_TOOLS = [
     }
   },
   {
+    name: "app_check_environment",
+    title: "Check Beads Environment",
+    description: "Verify bd CLI installation, version, search paths, and discovered Beads repositories.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        forceScan: { type: "boolean" }
+      },
+      additionalProperties: false
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"]
+      }
+    }
+  },
+  {
     name: "app_save_prefs",
     title: "Save UI Preferences",
     description: "Persist selected repository, epic, and UI view preferences.",
@@ -19192,6 +19257,9 @@ async function handleOpenRadar(args, preferEpicIfAvailable) {
   });
   activeRepo = pickActiveRepo(requestedRoot, state.lastRepo, repos);
   if (!activeRepo) {
+    const environment = await checkBdEnvironment();
+    const errorCode = environment.bdInstalled ? "no_repos" : "bd_not_found";
+    const errorMsg = environment.bdInstalled ? "No Beads (.beads) repositories were found." : "Beads CLI (bd) was not found in PATH.";
     const emptyPayload = {
       mode: "portfolio",
       repos,
@@ -19200,8 +19268,9 @@ async function handleOpenRadar(args, preferEpicIfAvailable) {
       epicView: null,
       prefs,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      error: "No Beads (.beads) repositories were found.",
-      errorCode: "no_repos"
+      error: errorMsg,
+      errorCode,
+      environment
     };
     return {
       content: [{ type: "text", text: emptyPayload.error }],
@@ -19252,6 +19321,7 @@ async function handleOpenRadar(args, preferEpicIfAvailable) {
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const environment = await checkBdEnvironment().catch(() => void 0);
     const errPayload = {
       mode: "portfolio",
       repos,
@@ -19261,7 +19331,8 @@ async function handleOpenRadar(args, preferEpicIfAvailable) {
       prefs,
       generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       error: message,
-      errorCode: classifyError(err)
+      errorCode: classifyError(err),
+      environment
     };
     return {
       content: [{ type: "text", text: `Failed to load Beads data for ${activeRepo}: ${message}` }],
@@ -19355,9 +19426,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const errorCode = classifyError(err);
+      const environment = await checkBdEnvironment().catch(() => void 0);
       return {
         content: [{ type: "text", text: message }],
-        structuredContent: { error: message, errorCode },
+        structuredContent: { error: message, errorCode, environment },
         isError: true
       };
     }
@@ -19394,12 +19466,39 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const errorCode = classifyError(err);
+      const environment = await checkBdEnvironment().catch(() => void 0);
       return {
         content: [{ type: "text", text: message }],
-        structuredContent: { error: message, errorCode },
+        structuredContent: { error: message, errorCode, environment },
         isError: true
       };
     }
+  }
+  if (name === "app_check_environment") {
+    const state = await stateStore.load();
+    const forceScan = Boolean(args.forceScan);
+    const [environment, repos] = await Promise.all([
+      checkBdEnvironment(),
+      discoverRepos(state.customRepos, {
+        activeRepo: state.lastRepo,
+        cachedSummaries: state.repoSummaries,
+        queryInactive: false,
+        forceScan
+      })
+    ]);
+    return {
+      content: [
+        {
+          type: "text",
+          text: environment.bdInstalled ? `bd ready (${environment.bdVersion ?? "installed"}), ${repos.length} repos discovered.` : "bd CLI not found in PATH."
+        }
+      ],
+      structuredContent: {
+        environment,
+        repos,
+        generatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      }
+    };
   }
   if (name === "app_get_issue_detail") {
     const workspaceRoot = path3.resolve(String(args.workspaceRoot ?? ""));

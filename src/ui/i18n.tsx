@@ -38,15 +38,95 @@ const EN = {
     `Let's discuss Beads issue ${id} ("${title}", status: ${status}).`,
 
   // Onboarding / errors
+  copyBtn: 'Copy',
+  copiedBtn: 'Copied ✓',
+  bdNotFoundStep: 'Step 1 of 2 · Install Beads CLI',
   bdNotFoundTitle: 'Beads CLI (bd) not found',
   bdNotFoundDesc:
-    'Beads Radar uses the bd CLI to inspect repositories. Install Beads CLI and make sure `bd` is available in your PATH.',
-  bdNotFoundHint: 'bd --version',
-  retryBtn: 'Retry',
+    'Beads Radar reads issue graphs via the bd CLI. Install Beads using one of the commands below, then click “Check again”.',
+  tabMacos: 'macOS',
+  tabLinux: 'Linux',
+  tabWindows: 'Windows',
+  tabNpm: 'npm',
+  tabGo: 'Go',
+  cmdBrewCaption: 'Homebrew (recommended on macOS / Linux)',
+  cmdScriptCaption: 'Quick install script (macOS / Linux)',
+  cmdNpmCaption: 'npm global CLI package',
+  cmdGoCaption: 'Go toolchain (Linux / macOS / Windows)',
+  cmdWindowsHint: 'Or install via Go / npm above, or use WSL / Git Bash with Homebrew or install.sh.',
+  checkAgainBtn: 'Check again',
+  checkingEnvBtn: 'Checking…',
+  askAgentInstallBtn: 'Ask agent to install Beads',
+  askAgentInstallPrompt:
+    'Beads CLI (bd) is not installed or not in PATH on my system. Please help install Beads (`bd`) and verify `bd --version`.',
+  tryDemoBtn: 'Try interactive demo',
+  beadsDocsBtn: 'Beads docs ↗',
+  troubleshootTitle: 'Already installed bd, but Radar cannot find it?',
+  troubleshootPathHint: (isWin: boolean): string =>
+    isWin
+      ? 'Make sure bd.exe is in PATH (`where bd` in cmd/PowerShell) and restart the host IDE if you just updated PATH.'
+      : 'Make sure bd is in PATH (`which bd`) or installed to `~/.local/bin`, `/opt/homebrew/bin`, `~/go/bin`, or `~/.cargo/bin`.',
+  searchedPathsLabel: 'Directories searched:',
+
+  noReposStep: 'Step 2 of 2 · Connect a Beads project',
+  bdReadyBadge: (version: string | null) =>
+    version ? `✓ Beads CLI ready (${version})` : '✓ Beads CLI ready',
   noReposTitle: 'No Beads repositories found',
   noReposDesc:
-    'No directory with `.beads` was found in the default scan paths. Add a project path manually or set the BEADS_SCAN_ROOTS environment variable.',
+    'Beads CLI is installed, but no directory containing `.beads` was found in the default scan roots.',
+  initCardTitle: 'Initialize Beads in a project',
+  initCardDesc: 'Run this inside your repository root to create `.beads`, then create your first epic:',
+  askAgentInitBtn: 'Ask agent to run bd init',
+  askAgentInitPrompt:
+    'Beads (`bd`) is installed, please initialize Beads (`bd init`) in my current project directory and create an initial epic if needed.',
+  openCardTitle: 'Open an existing project',
+  openCardDesc: 'Paste the path to a folder that already contains a `.beads` directory:',
+  rescanBtn: 'Re-scan',
+  scanRootsDetailsTitle: 'Scanned folders & BEADS_SCAN_ROOTS configuration',
+  scanRootsCustomLabel: 'Custom BEADS_SCAN_ROOTS active:',
+  scanRootsDefaultLabel: 'Default scan roots (depth 3):',
+  scanRootsEnvTip: 'Tip: set `BEADS_SCAN_ROOTS` in your environment to customize auto-discovery roots.',
   addProjectNowBtn: 'Add project path…',
+
+  createFirstEpicLabel: 'Quick start — create your first epic:',
+  askAgentCreateEpicsBtn: 'Ask agent to organize issues into epics',
+  askAgentCreateEpicsPrompt:
+    'This repository has Beads issues without parent epics. Please review them and organize them into epics.',
+
+  dbErrorTitle: 'Failed to read Beads database',
+  dbErrorDesc:
+    'Beads Radar could not load issues for the selected repository. This usually happens if `.beads` is corrupted, locked, or uses an outdated schema.',
+  dbErrorDetailsTitle: 'Error details',
+  dbErrorDoctorHint: 'Run database diagnostics inside the repository:',
+  askAgentDiagnoseBtn: 'Ask agent to diagnose error',
+  askAgentDiagnosePrompt: (repo: string, err: string) =>
+    `Beads Radar failed to load "${repo}" with error: "${err}". Please run diagnostics (e.g., \`bd doctor\`) and help fix it.`,
+  switchRepoLabel: 'Switch to another repository:',
+
+  demoBannerText: 'Interactive Demo Mode — exploring sample Beads data (no bd CLI required)',
+  exitDemoBtn: 'Exit demo',
+
+  helpBtnTitle: 'Help & environment diagnostics',
+  helpModalTitle: 'Beads Radar — Help & Diagnostics',
+  helpEnvSection: 'Environment',
+  helpOsLabel: 'Platform',
+  helpBdLabel: 'Beads CLI',
+  helpBdMissing: 'Not found in PATH',
+  helpScanRootsLabel: 'Scan roots',
+  helpControlsSection: 'DAG Map Controls',
+  helpCtrlZoom: 'Zoom in / out centered on cursor',
+  helpCtrlZoomKeys: 'Wheel / Pinch',
+  helpCtrlPan: 'Pan across waves & lanes',
+  helpCtrlPanKeys: 'Drag canvas',
+  helpCtrlPin: 'Focus upstream & downstream chain',
+  helpCtrlPinKeys: 'Click node',
+  helpCtrlDrawer: 'Open full issue description & deps',
+  helpCtrlDrawerKeys: 'Double-click / ℹ',
+  helpCtrlSearch: 'Jump between matching nodes',
+  helpCtrlSearchKeys: 'Search + Enter',
+  helpLinksSection: 'Resources & Sandbox',
+  helpRadarRepoBtn: 'Beads Radar GitHub ↗',
+  retryBtn: 'Retry',
 
   // Status badges & formatting
   statusClosed: 'Closed',
@@ -241,15 +321,95 @@ const RU: typeof EN = {
     `Давай разберём задачу Beads ${id} («${title}», статус: ${status}).`,
 
   // Onboarding / errors
+  copyBtn: 'Копировать',
+  copiedBtn: 'Скопировано ✓',
+  bdNotFoundStep: 'Шаг 1 из 2 · Установка Beads CLI',
   bdNotFoundTitle: 'CLI Beads (bd) не найден',
   bdNotFoundDesc:
-    'Beads Radar использует утилиту bd для чтения базы задач. Установите Beads CLI и убедитесь, что `bd` доступен в PATH.',
-  bdNotFoundHint: 'bd --version',
-  retryBtn: 'Повторить',
-  noReposTitle: 'Репозитории Beads не найдены',
+    'Beads Radar читает граф задач через утилиту bd. Установите Beads одной из команд ниже и нажмите «Проверить снова».',
+  tabMacos: 'macOS',
+  tabLinux: 'Linux',
+  tabWindows: 'Windows',
+  tabNpm: 'npm',
+  tabGo: 'Go',
+  cmdBrewCaption: 'Homebrew (рекомендуется для macOS / Linux)',
+  cmdScriptCaption: 'Быстрый установочный скрипт (macOS / Linux)',
+  cmdNpmCaption: 'Глобальный CLI-пакет npm',
+  cmdGoCaption: 'Установка через Go (Linux / macOS / Windows)',
+  cmdWindowsHint: 'Или установите через Go / npm (соседние вкладки), либо через WSL / Git Bash.',
+  checkAgainBtn: 'Проверить снова',
+  checkingEnvBtn: 'Проверяем…',
+  askAgentInstallBtn: 'Попросить агента установить Beads',
+  askAgentInstallPrompt:
+    'Утилита Beads CLI (bd) не установлена или не найдена в PATH. Помоги установить Beads (`bd`) и проверить `bd --version`.',
+  tryDemoBtn: 'Посмотреть интерактивное демо',
+  beadsDocsBtn: 'Документация Beads ↗',
+  troubleshootTitle: 'Уже установили bd, но Радар его не видит?',
+  troubleshootPathHint: (isWin: boolean) =>
+    isWin
+      ? 'Убедитесь, что bd.exe есть в PATH (`where bd` в PowerShell/cmd) и перезапустите IDE, если только что меняли PATH.'
+      : 'Убедитесь, что bd есть в PATH (`which bd`) или установлен в `~/.local/bin`, `/opt/homebrew/bin`, `~/go/bin` или `~/.cargo/bin`.',
+  searchedPathsLabel: 'Пути, в которых искали:',
+
+  noReposStep: 'Шаг 2 из 2 · Подключение проекта Beads',
+  bdReadyBadge: (version: string | null) =>
+    version ? `✓ Beads CLI готов (${version})` : '✓ Beads CLI готов',
+  noReposTitle: 'Проекты с Beads не найдены',
   noReposDesc:
-    'В стандартных каталогах не найдено проектов с папкой `.beads`. Укажите путь к проекту вручную или задайте переменную BEADS_SCAN_ROOTS.',
+    'Утилита bd установлена, но в стандартных каталогах не найдено проектов с папкой `.beads`.',
+  initCardTitle: 'Инициализировать Beads в проекте',
+  initCardDesc: 'Выполните в корне вашего проекта, чтобы создать `.beads` и первый эпик:',
+  askAgentInitBtn: 'Попросить агента сделать bd init',
+  askAgentInitPrompt:
+    'Beads (`bd`) установлен — инициализируй Beads (`bd init`) в текущем проекте и при необходимости создай первый эпик.',
+  openCardTitle: 'Подключить существующий проект',
+  openCardDesc: 'Укажите путь к папке, в которой уже есть директория `.beads`:',
+  rescanBtn: 'Пересканировать',
+  scanRootsDetailsTitle: 'Где искали проекты и настройка BEADS_SCAN_ROOTS',
+  scanRootsCustomLabel: 'Активна переменная BEADS_SCAN_ROOTS:',
+  scanRootsDefaultLabel: 'Корневые папки по умолчанию (глубина 3):',
+  scanRootsEnvTip: 'Совет: задайте `BEADS_SCAN_ROOTS`, чтобы добавить свои директории автопоиска.',
   addProjectNowBtn: 'Указать путь к проекту…',
+
+  createFirstEpicLabel: 'Быстрый старт — создайте первый эпик:',
+  askAgentCreateEpicsBtn: 'Попросить агента разложить задачи по эпикам',
+  askAgentCreateEpicsPrompt:
+    'В этом репозитории есть задачи Beads без родительских эпиков. Разбери их и сгруппируй по эпикам.',
+
+  dbErrorTitle: 'Не удалось прочитать базу Beads',
+  dbErrorDesc:
+    'Beads Radar не смог загрузить задачи выбранного репозитория. Обычно это происходит из-за блокировки БД, повреждения `.beads` или старой схемы.',
+  dbErrorDetailsTitle: 'Текст ошибки',
+  dbErrorDoctorHint: 'Запустите диагностику базы в папке проекта:',
+  askAgentDiagnoseBtn: 'Разобрать ошибку с агентом',
+  askAgentDiagnosePrompt: (repo: string, err: string) =>
+    `Beads Radar не смог открыть репозиторий "${repo}" с ошибкой: "${err}". Проведи диагностику (\`bd doctor\`) и помоги починить.`,
+  switchRepoLabel: 'Переключиться на другой проект:',
+
+  demoBannerText: 'Интерактивный демо-режим — пример графа Beads (работает без установки bd)',
+  exitDemoBtn: 'Выйти из демо',
+
+  helpBtnTitle: 'Справка и диагностика среды',
+  helpModalTitle: 'Beads Radar — Справка и диагностика',
+  helpEnvSection: 'Среда выполнения',
+  helpOsLabel: 'Система',
+  helpBdLabel: 'Beads CLI',
+  helpBdMissing: 'Не найден в PATH',
+  helpScanRootsLabel: 'Автопоиск проектов',
+  helpControlsSection: 'Управление DAG-картой',
+  helpCtrlZoom: 'Зум к курсору',
+  helpCtrlZoomKeys: 'Колесо / Пинч',
+  helpCtrlPan: 'Перемещение по волнам',
+  helpCtrlPanKeys: 'Тянуть холст',
+  helpCtrlPin: 'Фокус на цепочке задачи',
+  helpCtrlPinKeys: 'Клик по узлу',
+  helpCtrlDrawer: 'Полное описание и связи',
+  helpCtrlDrawerKeys: 'Двойной клик / ℹ',
+  helpCtrlSearch: 'Переход по найденным узлам',
+  helpCtrlSearchKeys: 'Поиск + Enter',
+  helpLinksSection: 'Песочница и ссылки',
+  helpRadarRepoBtn: 'Beads Radar на GitHub ↗',
+  retryBtn: 'Повторить',
 
   // Status badges & formatting
   statusClosed: 'Закрыто',
