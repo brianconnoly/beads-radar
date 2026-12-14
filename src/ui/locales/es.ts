@@ -385,4 +385,13 @@ export const ES: Messages = {
   loadingConnectingSubtitle: 'Conectando al host MCP…',
   loadingPortfolioSubtitle: 'Escaneando repositorios, épicas y flujos activos…',
   loadingEpicSubtitle: 'Calculando olas de dependencias, hitos y ruta crítica…',
+
+  epicsSectionTitle: 'Épicas',
+  featuresSectionTitle: 'Funcionalidades',
+  sectionTabAll: (n: number) => `Todo (${n})`,
+  sectionTabEpics: (n: number) => `Épicas (${n})`,
+  sectionTabFeatures: (n: number) => `Funcionalidades (${n})`,
+  featureBadge: 'Feature',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} features`,
+  standaloneFeatureHint: 'Funcionalidad independiente — clic para ver detalles',
 };

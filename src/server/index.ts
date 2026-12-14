@@ -107,10 +107,24 @@ function formatPortfolioSummaryText(repoPath: string, payload: RadarPayload): st
         `- ${e.id}: ${e.title} (${e.counts.closed}/${e.counts.total} done, ${e.activeParallelCount} active, ${e.readyParallelCount} ready)`,
     )
     .join('\n');
+  const featuresList = p.features ?? [];
+  const topFeatures = featuresList
+    .slice(0, 5)
+    .map((f) =>
+      f.counts.total > 0
+        ? `- ${f.id}: ${f.title} (${f.counts.closed}/${f.counts.total} done, ${f.activeParallelCount} active, ${f.readyParallelCount} ready)`
+        : `- ${f.id}: ${f.title} (${f.effectiveStatus})`,
+    )
+    .join('\n');
+  const featuresCountPart =
+    kpis.totalOpenFeatures > 0
+      ? ` | Open features: ${kpis.totalOpenFeatures} (${kpis.activeFeatures} active)`
+      : '';
   return [
     `Beads Radar — ${path.basename(repoPath)} (${repoPath})`,
-    `Open epics: ${kpis.totalOpenEpics} (${kpis.activeEpics} active) | In progress: ${kpis.totalInProgress} | Ready: ${kpis.totalReady} | Blocked: ${kpis.totalBlocked}`,
+    `Open epics: ${kpis.totalOpenEpics} (${kpis.activeEpics} active)${featuresCountPart} | In progress: ${kpis.totalInProgress} | Ready: ${kpis.totalReady} | Blocked: ${kpis.totalBlocked}`,
     topEpics ? `Top epics:\n${topEpics}` : 'No epics found.',
+    ...(topFeatures ? [`Top features:\n${topFeatures}`] : []),
   ].join('\n');
 }
 

@@ -153,6 +153,7 @@ export interface EpicActiveItem {
 export interface PortfolioEpicCard {
   id: string;
   title: string;
+  issueType?: 'epic' | 'feature';
   status: RawStatus;
   effectiveStatus: EffectiveStatus;
   priority: number;
@@ -181,6 +182,7 @@ export interface PortfolioActiveStream {
   assignee: string | null;
   epicId: string;
   epicTitle: string;
+  isStandaloneLeaf?: boolean;
   startedAt: string | null;
   updatedAt: string | null;
   hasOpenBlockers: boolean;
@@ -194,6 +196,9 @@ export interface PortfolioSummary {
     activeEpics: number;
     totalOpenEpics: number;
     totalEpics: number;
+    activeFeatures: number;
+    totalOpenFeatures: number;
+    totalFeatures: number;
     totalInProgress: number;
     liveInProgress24h: number;
     liveInProgress7d: number;
@@ -208,6 +213,7 @@ export interface PortfolioSummary {
   };
   activeStreams: PortfolioActiveStream[];
   epics: PortfolioEpicCard[];
+  features: PortfolioEpicCard[];
 }
 
 export interface DagNode {

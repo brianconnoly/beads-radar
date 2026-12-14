@@ -357,6 +357,23 @@ body,
 }
 
 /* Epic cards grid */
+.br-portfolio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.br-portfolio-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--br-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .br-epic-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
@@ -376,6 +393,10 @@ body,
   contain-intrinsic-size: 0 220px;
   contain: layout style paint;
   transition: border-color 0.15s ease;
+}
+
+.br-epic-card.is-feature-leaf {
+  contain-intrinsic-size: 0 130px;
 }
 
 .br-epic-card:hover {
@@ -484,6 +505,13 @@ body,
   background: rgba(245, 158, 11, 0.14);
   color: var(--br-ready);
   border-color: transparent;
+}
+
+.br-pill-feature {
+  background: rgba(139, 92, 246, 0.14);
+  color: #a78bfa;
+  border-color: rgba(139, 92, 246, 0.28);
+  font-weight: 600;
 }
 
 .br-badge.br-status-in_progress.is-stale {

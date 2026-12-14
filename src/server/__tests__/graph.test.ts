@@ -205,3 +205,84 @@ test('buildEpicRadar supports milestones vs all depth mode for nested hierarchie
   assert.equal(allView.depthModeEffective, 'all');
   assert.equal(allView.nodes.length, 4);
 });
+
+test('buildPortfolio separates standalone root features from nested and epic items', () => {
+  const issues: BdIssueBrief[] = [
+    makeIssue('ep-1', { issue_type: 'epic', status: 'open', priority: 1 }),
+    makeIssue('feat-nested-epic', {
+      issue_type: 'feature',
+      parent: 'ep-1',
+      status: 'open',
+    }),
+    makeIssue('feat-multi', {
+      issue_type: 'feature',
+      status: 'open',
+      priority: 1,
+      updated_at: hoursAgoIso(3),
+    }),
+    makeIssue('feat-multi.1', {
+      issue_type: 'task',
+      parent: 'feat-multi',
+      status: 'closed',
+      closed_at: hoursAgoIso(2),
+      updated_at: hoursAgoIso(2),
+    }),
+    makeIssue('feat-multi.2', {
+      issue_type: 'feature',
+      parent: 'feat-multi',
+      status: 'in_progress',
+      assignee: 'alice',
+      started_at: hoursAgoIso(1),
+      updated_at: hoursAgoIso(1),
+    }),
+    makeIssue('feat-leaf', {
+      issue_type: 'feature',
+      status: 'in_progress',
+      priority: 0,
+      assignee: 'bob',
+      started_at: hoursAgoIso(2),
+      updated_at: hoursAgoIso(1),
+    }),
+    makeIssue('feat-closed', {
+      issue_type: 'feature',
+      status: 'closed',
+      closed_at: hoursAgoIso(48),
+      updated_at: hoursAgoIso(48),
+    }),
+  ];
+
+  const openPortfolio = buildPortfolio(issues, { includeClosed: false });
+  assert.equal(openPortfolio.epics.length, 1);
+  assert.equal(openPortfolio.kpis.totalOpenFeatures, 2);
+  assert.equal(openPortfolio.kpis.totalFeatures, 3);
+  assert.equal(openPortfolio.kpis.activeFeatures, 2);
+  assert.equal(openPortfolio.features.length, 2);
+
+  const featureIds = openPortfolio.features.map((f) => f.id).sort();
+  assert.deepEqual(featureIds, ['feat-leaf', 'feat-multi']);
+
+  const leafCard = openPortfolio.features.find((f) => f.id === 'feat-leaf');
+  assert.ok(leafCard);
+  assert.equal(leafCard.issueType, 'feature');
+  assert.equal(leafCard.counts.total, 0);
+  assert.equal(leafCard.miniWaves.length, 0);
+  assert.equal(leafCard.liveInProgress7d, 1);
+  assert.equal(leafCard.activeParallelCount, 1);
+
+  const multiCard = openPortfolio.features.find((f) => f.id === 'feat-multi');
+  assert.ok(multiCard);
+  assert.equal(multiCard.issueType, 'feature');
+  assert.equal(multiCard.counts.total, 2);
+  assert.equal(multiCard.counts.closed, 1);
+  assert.equal(multiCard.liveInProgress7d, 1);
+
+  const leafStream = openPortfolio.activeStreams.find((s) => s.id === 'feat-leaf');
+  assert.ok(leafStream);
+  assert.equal(leafStream.isStandaloneLeaf, true);
+
+  assert.equal(openPortfolio.kpis.liveInProgress7d, 2);
+
+  const withClosedPortfolio = buildPortfolio(issues, { includeClosed: true });
+  assert.equal(withClosedPortfolio.features.length, 3);
+  assert.ok(withClosedPortfolio.features.some((f) => f.id === 'feat-closed'));
+});

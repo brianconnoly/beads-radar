@@ -385,4 +385,13 @@ export const DE: Messages = {
   loadingConnectingSubtitle: 'Verbinde mit MCP-Host…',
   loadingPortfolioSubtitle: 'Scanne Repositories, Epics & aktive Stränge…',
   loadingEpicSubtitle: 'Berechne Abhängigkeitswellen, Meilensteine & kritischen Pfad…',
+
+  epicsSectionTitle: 'Epics',
+  featuresSectionTitle: 'Features',
+  sectionTabAll: (n: number) => `Alle (${n})`,
+  sectionTabEpics: (n: number) => `Epics (${n})`,
+  sectionTabFeatures: (n: number) => `Features (${n})`,
+  featureBadge: 'Feature',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} Features`,
+  standaloneFeatureHint: 'Eigenständiges Feature — für Details klicken',
 };

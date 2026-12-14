@@ -386,4 +386,13 @@ export const FR: Messages = {
   loadingConnectingSubtitle: 'Connexion à l’hôte MCP…',
   loadingPortfolioSubtitle: 'Analyse des dépôts, épics et flux actifs…',
   loadingEpicSubtitle: 'Calcul des vagues de dépendances, jalons et chemin critique…',
+
+  epicsSectionTitle: 'Épics',
+  featuresSectionTitle: 'Fonctionnalités',
+  sectionTabAll: (n: number) => `Tout (${n})`,
+  sectionTabEpics: (n: number) => `Épics (${n})`,
+  sectionTabFeatures: (n: number) => `Fonctionnalités (${n})`,
+  featureBadge: 'Fonctionnalité',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} fonct.`,
+  standaloneFeatureHint: 'Fonctionnalité autonome — cliquer pour les détails',
 };

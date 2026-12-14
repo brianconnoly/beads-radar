@@ -428,6 +428,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
               }
             }}
             onOpenEpic={(epicId, focusId) => void onOpenEpic(epicId, focusId)}
+            onOpenIssue={(issueId) => setSelectedIssueId(issueId)}
             onAskAgent={(prompt) => void onAskAgent(prompt)}
           />
         )}

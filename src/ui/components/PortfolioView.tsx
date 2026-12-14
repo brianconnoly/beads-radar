@@ -16,10 +16,12 @@ interface PortfolioViewProps {
   canMessage?: boolean;
   onToggleIncludeClosed: (next: boolean) => void;
   onOpenEpic: (epicId: string, focusIssueId?: string) => void;
+  onOpenIssue: (issueId: string) => void;
   onAskAgent?: (prompt: string) => void;
 }
 
 type FilterMode = 'live_only' | 'all_open' | 'active_only' | 'with_closed';
+type SectionView = 'all' | 'epics' | 'features';
 
 export const PortfolioView: React.FC<PortfolioViewProps> = ({
   portfolio,
@@ -27,6 +29,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   canMessage,
   onToggleIncludeClosed,
   onOpenEpic,
+  onOpenIssue,
   onAskAgent,
 }) => {
   const { t, formatShortTime } = useI18n();
@@ -35,6 +38,8 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
     includeClosed ? 'with_closed' : 'all_open',
   );
   const [prioFilter, setPrioFilter] = useState<string>('all');
+  const [sectionView, setSectionView] = useState<SectionView>('all');
+  const allFeatures = portfolio.features ?? [];
   const liveStreamsCount = useMemo(
     () => portfolio.activeStreams.filter((s) => !s.isStale).length,
     [portfolio.activeStreams],
@@ -50,29 +55,39 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
     }
   };
 
-  const filteredEpics = useMemo(() => {
+  const matchesFilters = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return portfolio.epics.filter((epic: PortfolioEpicCard) => {
+    return (card: PortfolioEpicCard): boolean => {
       if (filterMode === 'live_only') {
-        if (epic.status === 'closed') return false;
-        if (epic.liveInProgress7d === 0 && epic.closedLast7d === 0) return false;
+        if (card.status === 'closed') return false;
+        if (card.liveInProgress7d === 0 && card.closedLast7d === 0) return false;
       } else if (filterMode === 'active_only') {
-        if (epic.activeParallelCount === 0 && epic.status !== 'in_progress') return false;
+        if (card.activeParallelCount === 0 && card.status !== 'in_progress') return false;
       } else if (filterMode === 'all_open') {
-        if (epic.status === 'closed') return false;
+        if (card.status === 'closed') return false;
       }
 
-      if (prioFilter !== 'all' && String(epic.priority) !== prioFilter) {
+      if (prioFilter !== 'all' && String(card.priority) !== prioFilter) {
         return false;
       }
 
       if (q) {
-        const hay = `${epic.id} ${epic.title} ${epic.labels.join(' ')} ${epic.assignees.join(' ')}`.toLowerCase();
+        const hay = `${card.id} ${card.title} ${card.labels.join(' ')} ${card.assignees.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
-  }, [portfolio.epics, filterMode, prioFilter, search]);
+    };
+  }, [filterMode, prioFilter, search]);
+
+  const filteredEpics = useMemo(
+    () => portfolio.epics.filter(matchesFilters),
+    [portfolio.epics, matchesFilters],
+  );
+
+  const filteredFeatures = useMemo(
+    () => allFeatures.filter(matchesFilters),
+    [allFeatures, matchesFilters],
+  );
 
   const { kpis, activeStreams } = portfolio;
   const visibleStreams = useMemo(
@@ -89,7 +104,12 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
         <div className="br-kpi" title={t.kpiOpenEpicsTooltip}>
           <span className="br-kpi-label">{t.kpiOpenEpics}</span>
           <span className="br-kpi-value">{kpis.totalOpenEpics}</span>
-          <span className="br-kpi-sub">{t.kpiWithActivity(kpis.activeEpics)}</span>
+          <span className="br-kpi-sub">
+            {t.kpiWithActivity(kpis.activeEpics)}
+            {(kpis.totalOpenFeatures ?? 0) > 0
+              ? ` ${t.kpiOpenFeaturesSub(kpis.totalOpenFeatures)}`
+              : ''}
+          </span>
         </div>
         <div className="br-kpi" title={t.kpiLiveInProgressTooltip}>
           <span className="br-kpi-label">{t.kpiLiveInProgress}</span>
@@ -166,7 +186,11 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                 key={stream.id}
                 type="button"
                 className={`br-stream-chip ${stream.isStale ? 'is-stale' : ''}`}
-                onClick={() => onOpenEpic(stream.epicId, stream.id)}
+                onClick={() =>
+                  stream.isStandaloneLeaf
+                    ? onOpenIssue(stream.id)
+                    : onOpenEpic(stream.epicId, stream.id)
+                }
                 title={`${stream.epicTitle}\n${stream.title}`}
               >
                 <div className="br-stream-meta">
@@ -251,10 +275,35 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
           <option value="2">P2</option>
           <option value="3">P3</option>
         </select>
+        {allFeatures.length > 0 && (
+          <div className="br-seg">
+            <button
+              type="button"
+              className={`br-seg-btn ${sectionView === 'all' ? 'active' : ''}`}
+              onClick={() => setSectionView('all')}
+            >
+              {t.sectionTabAll(filteredEpics.length + filteredFeatures.length)}
+            </button>
+            <button
+              type="button"
+              className={`br-seg-btn ${sectionView === 'epics' ? 'active' : ''}`}
+              onClick={() => setSectionView('epics')}
+            >
+              {t.sectionTabEpics(filteredEpics.length)}
+            </button>
+            <button
+              type="button"
+              className={`br-seg-btn ${sectionView === 'features' ? 'active' : ''}`}
+              onClick={() => setSectionView('features')}
+            >
+              {t.sectionTabFeatures(filteredFeatures.length)}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Epic Cards Grid */}
-      {portfolio.epics.length === 0 ? (
+      {/* Epic & Feature Cards Grid */}
+      {portfolio.epics.length === 0 && allFeatures.length === 0 ? (
         <div className="br-onboarding">
           <div className="br-onboarding-title">{t.noEpicsInRepoTitle}</div>
           <div className="br-onboarding-desc">{t.noEpicsInRepoDesc(kpis.totalIssues)}</div>
@@ -274,113 +323,181 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             </div>
           )}
         </div>
-      ) : filteredEpics.length === 0 ? (
-        <div className="br-empty">
-          <div style={{ marginBottom: 10 }}>{t.noEpicsMatched}</div>
-          <button
-            type="button"
-            className="br-btn"
-            onClick={() => {
-              setSearch('');
-              setPrioFilter('all');
-              handleFilterChange('all_open');
-            }}
-          >
-            {t.resetFiltersBtn}
-          </button>
-        </div>
-      ) : (
-        <div className="br-epic-grid">
-          {filteredEpics.map((epic) => (
+      ) : (() => {
+        const showEpics =
+          allFeatures.length === 0
+            ? filteredEpics.length > 0
+            : (sectionView === 'all' || sectionView === 'epics') && filteredEpics.length > 0;
+        const showFeatures =
+          allFeatures.length > 0 &&
+          (sectionView === 'all' || sectionView === 'features') &&
+          filteredFeatures.length > 0;
+
+        if (!showEpics && !showFeatures) {
+          return (
+            <div className="br-empty">
+              <div style={{ marginBottom: 10 }}>{t.noEpicsMatched}</div>
+              <button
+                type="button"
+                className="br-btn"
+                onClick={() => {
+                  setSearch('');
+                  setPrioFilter('all');
+                  setSectionView('all');
+                  handleFilterChange('all_open');
+                }}
+              >
+                {t.resetFiltersBtn}
+              </button>
+            </div>
+          );
+        }
+
+        const renderCard = (card: PortfolioEpicCard) => {
+          const isFeature = card.issueType === 'feature';
+          const isLeafFeature = isFeature && card.counts.total === 0;
+          const handleOpenCard = () => {
+            if (isLeafFeature) {
+              onOpenIssue(card.id);
+            } else {
+              onOpenEpic(card.id);
+            }
+          };
+
+          return (
             <div
-              key={epic.id}
-              className="br-epic-card"
+              key={card.id}
+              className={`br-epic-card ${isLeafFeature ? 'is-feature-leaf' : ''}`}
               role="button"
               tabIndex={0}
-              onClick={() => onOpenEpic(epic.id)}
+              title={isLeafFeature ? t.standaloneFeatureHint : undefined}
+              onClick={handleOpenCard}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  onOpenEpic(epic.id);
+                  handleOpenCard();
                 }
               }}
             >
               <div className="br-epic-card-head">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <PriorityPill priority={epic.priority} />
+                  <PriorityPill priority={card.priority} />
                   <span className="br-mono" style={{ color: 'var(--br-text-faint)' }}>
-                    {epic.id}
+                    {card.id}
                   </span>
-                  {epic.parentEpicId && (
-                    <span className="br-pill" title={t.subEpicTitle(epic.parentEpicId)}>
-                      ↳ {epic.parentEpicId}
-                    </span>
+                  {isFeature ? (
+                    <span className="br-pill br-pill-feature">{t.featureBadge}</span>
+                  ) : (
+                    card.parentEpicId && (
+                      <span className="br-pill" title={t.subEpicTitle(card.parentEpicId)}>
+                        ↳ {card.parentEpicId}
+                      </span>
+                    )
                   )}
                 </div>
                 <StatusBadge
                   status={
-                    epic.effectiveStatus === 'ready' && epic.liveInProgress7d > 0
+                    !isLeafFeature && card.effectiveStatus === 'ready' && card.liveInProgress7d > 0
                       ? 'in_progress'
-                      : epic.effectiveStatus
+                      : card.effectiveStatus
                   }
-                  isEpic
+                  isEpic={!isLeafFeature}
                 />
               </div>
 
-              <div className="br-epic-title" title={epic.title}>
-                {epic.title}
+              <div className="br-epic-title" title={card.title}>
+                {card.title}
               </div>
 
-              <ProgressBar counts={epic.counts} />
+              {!isLeafFeature && <ProgressBar counts={card.counts} />}
 
-              {epic.miniWaves.length > 0 && <MiniWaveSparkline waves={epic.miniWaves} />}
+              {!isLeafFeature && card.miniWaves.length > 0 && (
+                <MiniWaveSparkline waves={card.miniWaves} />
+              )}
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                {epic.closedLast7d > 0 && (
-                  <span
-                    className="br-pill br-pill-velocity"
-                    title={t.closed7dTooltip(epic.closedLast7d, epic.closedLast24h)}
-                  >
-                    {t.closed7dPill(epic.closedLast7d)}
+              {isLeafFeature ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {card.labels.slice(0, 3).map((lbl) => (
+                    <span key={lbl} className="br-pill">
+                      {lbl}
+                    </span>
+                  ))}
+                  {card.closedLast7d > 0 && (
+                    <span
+                      className="br-pill br-pill-velocity"
+                      title={t.closed7dTooltip(card.closedLast7d, card.closedLast24h)}
+                    >
+                      {t.closed7dPill(card.closedLast7d)}
+                    </span>
+                  )}
+                  {card.liveInProgress7d > 0 && (
+                    <span
+                      className="br-pill br-pill-accent"
+                      title={t.liveCountTooltip(card.liveInProgress7d)}
+                    >
+                      {t.liveCountPill(card.liveInProgress7d)}
+                    </span>
+                  )}
+                  {card.staleInProgress > 0 && (
+                    <span
+                      className="br-pill br-pill-stale"
+                      title={t.staleCountTooltip(card.staleInProgress)}
+                    >
+                      {t.staleCountPill(card.staleInProgress)}
+                    </span>
+                  )}
+                  <span style={{ fontSize: 11, color: 'var(--br-text-faint)' }}>
+                    {t.standaloneFeatureHint}
                   </span>
-                )}
-                {epic.liveInProgress7d > 0 && (
-                  <span
-                    className="br-pill br-pill-accent"
-                    title={t.liveCountTooltip(epic.liveInProgress7d)}
-                  >
-                    {t.liveCountPill(epic.liveInProgress7d)}
-                  </span>
-                )}
-                {epic.staleInProgress > 0 && (
-                  <span
-                    className="br-pill br-pill-stale"
-                    title={t.staleCountTooltip(epic.staleInProgress)}
-                  >
-                    {t.staleCountPill(epic.staleInProgress)}
-                  </span>
-                )}
-                {epic.readyParallelCount > 0 && (
-                  <span
-                    className="br-pill"
-                    title={t.readyCountTooltip(epic.readyParallelCount)}
-                  >
-                    {t.readyCountPill(epic.readyParallelCount)}
-                  </span>
-                )}
-                {epic.maxWaveWidth >= 2 && (
-                  <span className="br-pill" title={t.maxWaveTitle}>
-                    {t.maxWavePill(epic.maxWaveWidth)}
-                  </span>
-                )}
-                {epic.syncGateCount > 0 && (
-                  <span className="br-pill" title={t.syncGatesTitle}>
-                    {t.syncGatesPill(epic.syncGateCount)}
-                  </span>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                  {card.closedLast7d > 0 && (
+                    <span
+                      className="br-pill br-pill-velocity"
+                      title={t.closed7dTooltip(card.closedLast7d, card.closedLast24h)}
+                    >
+                      {t.closed7dPill(card.closedLast7d)}
+                    </span>
+                  )}
+                  {card.liveInProgress7d > 0 && (
+                    <span
+                      className="br-pill br-pill-accent"
+                      title={t.liveCountTooltip(card.liveInProgress7d)}
+                    >
+                      {t.liveCountPill(card.liveInProgress7d)}
+                    </span>
+                  )}
+                  {card.staleInProgress > 0 && (
+                    <span
+                      className="br-pill br-pill-stale"
+                      title={t.staleCountTooltip(card.staleInProgress)}
+                    >
+                      {t.staleCountPill(card.staleInProgress)}
+                    </span>
+                  )}
+                  {card.readyParallelCount > 0 && (
+                    <span
+                      className="br-pill"
+                      title={t.readyCountTooltip(card.readyParallelCount)}
+                    >
+                      {t.readyCountPill(card.readyParallelCount)}
+                    </span>
+                  )}
+                  {card.maxWaveWidth >= 2 && (
+                    <span className="br-pill" title={t.maxWaveTitle}>
+                      {t.maxWavePill(card.maxWaveWidth)}
+                    </span>
+                  )}
+                  {card.syncGateCount > 0 && (
+                    <span className="br-pill" title={t.syncGatesTitle}>
+                      {t.syncGatesPill(card.syncGateCount)}
+                    </span>
+                  )}
+                </div>
+              )}
 
-              {epic.activeItems.length > 0 && (
+              {!isLeafFeature && card.activeItems.length > 0 && (
                 <div
                   style={{
                     display: 'flex',
@@ -390,7 +507,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                     borderTop: '1px solid var(--br-border-soft)',
                   }}
                 >
-                  {epic.activeItems.slice(0, 2).map((item) => (
+                  {card.activeItems.slice(0, 2).map((item) => (
                     <div
                       key={item.id}
                       style={{
@@ -445,16 +562,43 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                 }}
               >
                 <span>
-                  {epic.assignees.length > 0 ? epic.assignees.slice(0, 3).join(', ') : t.unassigned}
+                  {card.assignees.length > 0 ? card.assignees.slice(0, 3).join(', ') : t.unassigned}
                 </span>
                 <span title={t.updatedDateTooltip}>
-                  {t.updatedPrefix(formatShortTime(epic.lastActivityAt))}
+                  {t.updatedPrefix(formatShortTime(card.lastActivityAt))}
                 </span>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        };
+
+        if (allFeatures.length === 0) {
+          return <div className="br-epic-grid">{filteredEpics.map(renderCard)}</div>;
+        }
+
+        return (
+          <>
+            {showEpics && (
+              <div className="br-portfolio-group">
+                <div className="br-portfolio-group-head">
+                  <span>{t.epicsSectionTitle}</span>
+                  <span className="br-pill">{filteredEpics.length}</span>
+                </div>
+                <div className="br-epic-grid">{filteredEpics.map(renderCard)}</div>
+              </div>
+            )}
+            {showFeatures && (
+              <div className="br-portfolio-group">
+                <div className="br-portfolio-group-head">
+                  <span>{t.featuresSectionTitle}</span>
+                  <span className="br-pill">{filteredFeatures.length}</span>
+                </div>
+                <div className="br-epic-grid">{filteredFeatures.map(renderCard)}</div>
+              </div>
+            )}
+          </>
+        );
+      })()}
     </div>
   );
 };

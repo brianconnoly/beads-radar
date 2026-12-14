@@ -412,4 +412,14 @@ export const RU: Messages = {
   loadingConnectingSubtitle: 'Подключение к хосту MCP…',
   loadingPortfolioSubtitle: 'Сканируем репозитории, эпики и активные потоки…',
   loadingEpicSubtitle: 'Строим волны зависимостей, вехи и критический путь…',
+
+  // Epics & Features sections
+  epicsSectionTitle: 'Эпики',
+  featuresSectionTitle: 'Фичи',
+  sectionTabAll: (n: number) => `Все (${n})`,
+  sectionTabEpics: (n: number) => `Эпики (${n})`,
+  sectionTabFeatures: (n: number) => `Фичи (${n})`,
+  featureBadge: 'Фича',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} фич`,
+  standaloneFeatureHint: 'Отдельная фича — нажмите для подробностей',
 };

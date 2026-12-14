@@ -384,4 +384,13 @@ export const ZH: Messages = {
   loadingConnectingSubtitle: '正在连接 MCP 宿主…',
   loadingPortfolioSubtitle: '正在扫描仓库、史诗与并行工作流…',
   loadingEpicSubtitle: '正在计算依赖波次、里程碑与关键路径…',
+
+  epicsSectionTitle: '史诗',
+  featuresSectionTitle: '功能特性',
+  sectionTabAll: (n: number) => `全部 (${n})`,
+  sectionTabEpics: (n: number) => `史诗 (${n})`,
+  sectionTabFeatures: (n: number) => `功能 (${n})`,
+  featureBadge: '功能',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} 项功能`,
+  standaloneFeatureHint: '独立功能项 — 点击查看详情',
 };

@@ -384,4 +384,13 @@ export const KO: Messages = {
   loadingConnectingSubtitle: 'MCP 호스트에 연결 중…',
   loadingPortfolioSubtitle: '저장소, 에픽 및 병렬 워크스트림 스캔 중…',
   loadingEpicSubtitle: '의존성 웨이브, 마일스톤 및 임계 경로 계산 중…',
+
+  epicsSectionTitle: '에픽',
+  featuresSectionTitle: '기능 (Features)',
+  sectionTabAll: (n: number) => `전체 (${n})`,
+  sectionTabEpics: (n: number) => `에픽 (${n})`,
+  sectionTabFeatures: (n: number) => `기능 (${n})`,
+  featureBadge: '기능',
+  kpiOpenFeaturesSub: (n: number) => `· 기능 ${n}`,
+  standaloneFeatureHint: '독립 기능 — 클릭하여 상세 보기',
 };

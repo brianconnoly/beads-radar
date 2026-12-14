@@ -411,4 +411,14 @@ export const EN = {
   loadingConnectingSubtitle: 'Connecting to MCP host…',
   loadingPortfolioSubtitle: 'Scanning repositories, epics & active workstreams…',
   loadingEpicSubtitle: 'Computing dependency waves, milestones & critical path…',
+
+  // Epics & Features sections
+  epicsSectionTitle: 'Epics',
+  featuresSectionTitle: 'Features',
+  sectionTabAll: (n: number) => `All (${n})`,
+  sectionTabEpics: (n: number) => `Epics (${n})`,
+  sectionTabFeatures: (n: number) => `Features (${n})`,
+  featureBadge: 'Feature',
+  kpiOpenFeaturesSub: (n: number) => `· ${n} features`,
+  standaloneFeatureHint: 'Standalone feature — click for details',
 };

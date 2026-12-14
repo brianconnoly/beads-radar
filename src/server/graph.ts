@@ -938,6 +938,44 @@ function buildEpicDagQuick(
   return { dag, descendants, counts };
 }
 
+function isRootFeature(graph: HierarchyGraph, issue: BdIssueBrief): boolean {
+  if (issue.issue_type !== 'feature') return false;
+  const seen = new Set<string>([issue.id]);
+  let curParent = graph.parentOf.get(issue.id);
+  while (curParent) {
+    if (seen.has(curParent)) break;
+    seen.add(curParent);
+    const pIssue = graph.byId.get(curParent);
+    if (pIssue?.issue_type === 'epic' || pIssue?.issue_type === 'feature') {
+      return false;
+    }
+    curParent = graph.parentOf.get(curParent);
+  }
+  return true;
+}
+
+function sortPortfolioCards(cards: PortfolioEpicCard[]): void {
+  cards.sort((a, b) => {
+    const aClosed = a.status === 'closed' ? 1 : 0;
+    const bClosed = b.status === 'closed' ? 1 : 0;
+    if (aClosed !== bClosed) return aClosed - bClosed;
+
+    const aLive = a.liveInProgress7d > 0 || a.closedLast7d > 0 ? 0 : 1;
+    const bLive = b.liveInProgress7d > 0 || b.closedLast7d > 0 ? 0 : 1;
+    if (aLive !== bLive) return aLive - bLive;
+
+    const aHasActive = a.activeParallelCount > 0 || a.status === 'in_progress' ? 0 : 1;
+    const bHasActive = b.activeParallelCount > 0 || b.status === 'in_progress' ? 0 : 1;
+    if (aHasActive !== bHasActive) return aHasActive - bHasActive;
+
+    const aTime = a.lastActivityAt ?? '';
+    const bTime = b.lastActivityAt ?? '';
+    if (aTime !== bTime) return bTime.localeCompare(aTime);
+
+    return a.priority - b.priority;
+  });
+}
+
 export function buildPortfolio(
   issues: BdIssueBrief[],
   options: { includeClosed?: boolean } = {},
@@ -948,9 +986,12 @@ export function buildPortfolio(
   const openEpics = allEpics.filter((e) => e.status !== 'closed');
   const targetEpics = options.includeClosed ? allEpics : openEpics;
 
+  const allFeatures = Array.from(graph.byId.values()).filter((i) => isRootFeature(graph, i));
+  const openFeatures = allFeatures.filter((f) => f.status !== 'closed');
+  const targetFeatures = options.includeClosed ? allFeatures : openFeatures;
+
   const activeStreamsMap = new Map<string, PortfolioActiveStream>();
   const activeAssigneesSet = new Set<string>();
-  const epicCards: PortfolioEpicCard[] = [];
 
   const openDescendantIds = new Set<string>();
   let totalInProgress = 0;
@@ -959,19 +1000,26 @@ export function buildPortfolio(
   let totalClosed = 0;
   let totalIssues = 0;
 
-  for (const epic of targetEpics) {
-    const { dag, descendants, counts } = buildEpicDagQuick(graph, epic.id, nowMs);
+  const processPortfolioRoot = (
+    root: BdIssueBrief,
+    kind: 'epic' | 'feature',
+  ): PortfolioEpicCard => {
+    const { dag, descendants, counts } = buildEpicDagQuick(graph, root.id, nowMs);
+    const isLeafFeature = kind === 'feature' && descendants.length === 0;
+    const trackedIds = isLeafFeature ? [root.id] : descendants;
 
     // Parent epic lookup
     let parentEpicId: string | null = null;
-    let curParent = graph.parentOf.get(epic.id);
-    while (curParent) {
-      const pIssue = graph.byId.get(curParent);
-      if (pIssue?.issue_type === 'epic') {
-        parentEpicId = pIssue.id;
-        break;
+    if (kind === 'epic') {
+      let curParent = graph.parentOf.get(root.id);
+      while (curParent) {
+        const pIssue = graph.byId.get(curParent);
+        if (pIssue?.issue_type === 'epic') {
+          parentEpicId = pIssue.id;
+          break;
+        }
+        curParent = graph.parentOf.get(curParent);
       }
-      curParent = graph.parentOf.get(curParent);
     }
 
     // Active descendants & pulse metrics
@@ -980,7 +1028,7 @@ export function buildPortfolio(
     let closedLast24h = 0;
     let closedLast7d = 0;
 
-    const activeDesc = descendants
+    const activeDesc = trackedIds
       .map((id) => graph.byId.get(id)!)
       .filter((i) => {
         const eff = graph.effectiveStatusOf.get(i.id);
@@ -1001,38 +1049,41 @@ export function buildPortfolio(
         (b.updated_at ?? b.started_at ?? '').localeCompare(a.updated_at ?? a.started_at ?? ''),
       );
 
-    const activeItems: EpicActiveItem[] = activeDesc.slice(0, 4).map((i) => {
-      const touched = pickLastTouched(i, [i.started_at, i.created_at]);
-      const ageHours = Math.round(computeAgeHours(touched, nowMs) * 10) / 10;
-      const freshness = classifyFreshness(ageHours);
-      return {
-        id: i.id,
-        title: i.title,
-        assignee: clampAssignee(i.assignee),
-        startedAt: i.started_at ?? null,
-        updatedAt: i.updated_at ?? null,
-        hasOpenBlockers: graph.hasOpenBlockersOf.get(i.id) ?? false,
-        ageHours,
-        freshness,
-        isStale: ageHours >= STALE_HOURS,
-      };
-    });
+    const activeItems: EpicActiveItem[] = isLeafFeature
+      ? []
+      : activeDesc.slice(0, 4).map((i) => {
+          const touched = pickLastTouched(i, [i.started_at, i.created_at]);
+          const ageHours = Math.round(computeAgeHours(touched, nowMs) * 10) / 10;
+          const freshness = classifyFreshness(ageHours);
+          return {
+            id: i.id,
+            title: i.title,
+            assignee: clampAssignee(i.assignee),
+            startedAt: i.started_at ?? null,
+            updatedAt: i.updated_at ?? null,
+            hasOpenBlockers: graph.hasOpenBlockersOf.get(i.id) ?? false,
+            ageHours,
+            freshness,
+            isStale: ageHours >= STALE_HOURS,
+          };
+        });
 
-    // Track streams for open epics (all non-stale first, plus top stale)
-    if (epic.status !== 'closed') {
-      for (const did of descendants) openDescendantIds.add(did);
+    // Track streams for open roots (all non-stale first, plus top stale)
+    if (root.status !== 'closed') {
+      for (const did of trackedIds) openDescendantIds.add(did);
       for (const i of activeDesc) {
         const touched = pickLastTouched(i, [i.started_at, i.created_at]);
         const ageHours = Math.round(computeAgeHours(touched, nowMs) * 10) / 10;
         const isStale = ageHours >= STALE_HOURS;
-        if (!isStale || activeItems.some((a) => a.id === i.id)) {
+        if (!isStale || isLeafFeature || activeItems.some((a) => a.id === i.id)) {
           if (!activeStreamsMap.has(i.id)) {
             activeStreamsMap.set(i.id, {
               id: i.id,
               title: i.title,
               assignee: clampAssignee(i.assignee),
-              epicId: epic.id,
-              epicTitle: epic.title,
+              epicId: root.id,
+              epicTitle: root.title,
+              isStandaloneLeaf: isLeafFeature || undefined,
               startedAt: i.started_at ?? null,
               updatedAt: i.updated_at ?? null,
               hasOpenBlockers: graph.hasOpenBlockersOf.get(i.id) ?? false,
@@ -1045,55 +1096,73 @@ export function buildPortfolio(
       }
     }
 
-    const epicAssignees = new Set<string>();
-    const epicAssignee = clampAssignee(epic.assignee);
-    if (epicAssignee) epicAssignees.add(epicAssignee);
+    const rootAssignees = new Set<string>();
+    const rootAssignee = clampAssignee(root.assignee);
+    if (rootAssignee) rootAssignees.add(rootAssignee);
     for (const d of activeDesc) {
       const a = clampAssignee(d.assignee);
       if (a) {
-        epicAssignees.add(a);
-        if (epic.status !== 'closed') activeAssigneesSet.add(a);
+        rootAssignees.add(a);
+        if (root.status !== 'closed') activeAssigneesSet.add(a);
       }
     }
 
-    let lastActivityAt = epic.updated_at ?? epic.created_at ?? null;
+    let lastActivityAt = root.updated_at ?? root.created_at ?? null;
     for (const did of descendants) {
       const d = graph.byId.get(did);
       if (d?.updated_at && (!lastActivityAt || d.updated_at > lastActivityAt)) {
         lastActivityAt = d.updated_at;
       }
     }
-    const epicAgeHours = computeAgeHours(lastActivityAt, nowMs);
-    const epicFreshness = classifyFreshness(epicAgeHours);
+    const rootAgeHours = computeAgeHours(lastActivityAt, nowMs);
+    const rootFreshness = classifyFreshness(rootAgeHours);
 
-    const miniWaves: MiniWaveSummary[] = dag.waves.map((w) => ({
-      wave: w.wave,
-      total: w.total,
-      closed: w.closed,
-      inProgress: w.inProgress,
-      ready: w.ready,
-      blocked: w.blocked,
-    }));
+    const miniWaves: MiniWaveSummary[] = isLeafFeature
+      ? []
+      : dag.waves
+          .map((w) => ({
+            wave: w.wave,
+            total: w.total,
+            closed: w.closed,
+            inProgress: w.inProgress,
+            ready: w.ready,
+            blocked: w.blocked,
+          }))
+          .slice(0, 12);
 
-    const activeParallelCount = counts.inProgress;
-    const readyParallelCount = counts.ready;
+    const rootEff = graph.effectiveStatusOf.get(root.id) ?? 'ready';
+    const activeParallelCount = isLeafFeature
+      ? rootEff === 'in_progress'
+        ? 1
+        : 0
+      : counts.inProgress;
+    const readyParallelCount = isLeafFeature ? (rootEff === 'ready' ? 1 : 0) : counts.ready;
 
-    if (epic.status !== 'closed') {
-      totalInProgress += counts.inProgress;
-      totalReady += counts.ready;
-      totalBlocked += counts.blocked;
-      totalClosed += counts.closed;
-      totalIssues += counts.total;
+    if (root.status !== 'closed') {
+      if (!isLeafFeature) {
+        totalInProgress += counts.inProgress;
+        totalReady += counts.ready;
+        totalBlocked += counts.blocked;
+        totalClosed += counts.closed;
+        totalIssues += counts.total;
+      } else {
+        totalIssues += 1;
+        if (rootEff === 'in_progress') totalInProgress += 1;
+        else if (rootEff === 'ready') totalReady += 1;
+        else if (rootEff === 'blocked') totalBlocked += 1;
+        else if (rootEff === 'closed') totalClosed += 1;
+      }
     }
 
-    epicCards.push({
-      id: epic.id,
-      title: epic.title,
-      status: epic.status,
-      effectiveStatus: graph.effectiveStatusOf.get(epic.id) ?? 'ready',
-      priority: epic.priority ?? 2,
+    return {
+      id: root.id,
+      title: root.title,
+      issueType: kind,
+      status: root.status,
+      effectiveStatus: rootEff,
+      priority: root.priority ?? 2,
       parentEpicId,
-      labels: Array.isArray(epic.labels) ? epic.labels : [],
+      labels: Array.isArray(root.labels) ? root.labels : [],
       counts,
       activeParallelCount,
       readyParallelCount,
@@ -1101,18 +1170,25 @@ export function buildPortfolio(
       staleInProgress,
       closedLast24h,
       closedLast7d,
-      freshness: epicFreshness,
+      freshness: rootFreshness,
       maxWaveWidth: dag.maxWaveWidth,
       forkCount: dag.forkCount,
       syncGateCount: dag.syncGateCount,
       activeItems,
-      assignees: Array.from(epicAssignees).slice(0, 6),
-      miniWaves: miniWaves.slice(0, 12),
+      assignees: Array.from(rootAssignees).slice(0, 6),
+      miniWaves,
       lastActivityAt,
-    });
-  }
+    };
+  };
 
-  // Deduplicated repo-level live/stale/velocity KPIs across open epics' descendants
+  const epicCards: PortfolioEpicCard[] = targetEpics.map((epic) =>
+    processPortfolioRoot(epic, 'epic'),
+  );
+  const featureCards: PortfolioEpicCard[] = targetFeatures.map((feature) =>
+    processPortfolioRoot(feature, 'feature'),
+  );
+
+  // Deduplicated repo-level live/stale/velocity KPIs across open roots
   let liveInProgress24h = 0;
   let liveInProgress7dTotal = 0;
   let staleInProgressTotal = 0;
@@ -1134,25 +1210,8 @@ export function buildPortfolio(
     }
   }
 
-  epicCards.sort((a, b) => {
-    const aClosed = a.status === 'closed' ? 1 : 0;
-    const bClosed = b.status === 'closed' ? 1 : 0;
-    if (aClosed !== bClosed) return aClosed - bClosed;
-
-    const aLive = a.liveInProgress7d > 0 || a.closedLast7d > 0 ? 0 : 1;
-    const bLive = b.liveInProgress7d > 0 || b.closedLast7d > 0 ? 0 : 1;
-    if (aLive !== bLive) return aLive - bLive;
-
-    const aHasActive = a.activeParallelCount > 0 || a.status === 'in_progress' ? 0 : 1;
-    const bHasActive = b.activeParallelCount > 0 || b.status === 'in_progress' ? 0 : 1;
-    if (aHasActive !== bHasActive) return aHasActive - bHasActive;
-
-    const aTime = a.lastActivityAt ?? '';
-    const bTime = b.lastActivityAt ?? '';
-    if (aTime !== bTime) return bTime.localeCompare(aTime);
-
-    return a.priority - b.priority;
-  });
+  sortPortfolioCards(epicCards);
+  sortPortfolioCards(featureCards);
 
   const sortedStreams = Array.from(activeStreamsMap.values()).sort(
     (a, b) => a.ageHours - b.ageHours,
@@ -1161,17 +1220,24 @@ export function buildPortfolio(
   const staleStreams = sortedStreams.filter((s) => s.isStale);
   const activeStreams = [...liveStreams, ...staleStreams].slice(0, 24);
 
-  const activeEpics = openEpics.filter((e) => {
-    if (e.status === 'in_progress') return true;
-    const desc = collectDescendants(graph, e.id);
-    return desc.some((did) => graph.effectiveStatusOf.get(did) === 'in_progress');
-  }).length;
+  const countActiveRoots = (roots: BdIssueBrief[]) =>
+    roots.filter((e) => {
+      if (e.status === 'in_progress') return true;
+      const desc = collectDescendants(graph, e.id);
+      return desc.some((did) => graph.effectiveStatusOf.get(did) === 'in_progress');
+    }).length;
+
+  const activeEpics = countActiveRoots(openEpics);
+  const activeFeatures = countActiveRoots(openFeatures);
 
   return {
     kpis: {
       activeEpics,
       totalOpenEpics: openEpics.length,
       totalEpics: allEpics.length,
+      activeFeatures,
+      totalOpenFeatures: openFeatures.length,
+      totalFeatures: allFeatures.length,
       totalInProgress,
       liveInProgress24h,
       liveInProgress7d: liveInProgress7dTotal,
@@ -1186,6 +1252,7 @@ export function buildPortfolio(
     },
     activeStreams,
     epics: epicCards,
+    features: featureCards,
   };
 }
 

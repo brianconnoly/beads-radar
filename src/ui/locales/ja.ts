@@ -384,4 +384,13 @@ export const JA: Messages = {
   loadingConnectingSubtitle: 'MCP ホストに接続中…',
   loadingPortfolioSubtitle: 'リポジトリ・エピック・進行中チェーンをスキャン中…',
   loadingEpicSubtitle: '依存ウェーブ・マイルストーン・クリティカルパスを計算中…',
+
+  epicsSectionTitle: 'エピック',
+  featuresSectionTitle: '機能 (Features)',
+  sectionTabAll: (n: number) => `すべて (${n})`,
+  sectionTabEpics: (n: number) => `エピック (${n})`,
+  sectionTabFeatures: (n: number) => `機能 (${n})`,
+  featureBadge: '機能',
+  kpiOpenFeaturesSub: (n: number) => `· 機能 ${n}`,
+  standaloneFeatureHint: '単独の機能項目 — クリックで詳細を表示',
 };
