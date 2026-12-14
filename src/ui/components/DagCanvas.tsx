@@ -1,7 +1,293 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n.js';
 import type { DagEdge, DagNode, DepthMode, EffectiveStatus, EpicRadarView } from '../types.js';
+import {
+  buildEdgeGeometries,
+  computeVisibleWorldRect,
+  isViewportInsideSafeMargin,
+  rectsIntersect,
+  type PrecomputedEdge,
+  type WorldRect,
+} from '../dagGeometry.js';
 import { FreshnessBadge, PriorityPill, statusIcon } from './StatusBadge.js';
+
+type DagI18n = ReturnType<typeof useI18n>['t'];
+
+interface CanvasThemeColors {
+  border: string;
+  progress: string;
+  ready: string;
+  blocked: string;
+  closed: string;
+  deferred: string;
+  textFaint: string;
+  accent: string;
+}
+
+const MINIMAP_W = 184;
+const MINIMAP_H = 112;
+const MINIMAP_DPR = 2;
+const VIRTUALIZE_NODE_THRESHOLD = 48;
+const VIRTUALIZE_WAVE_THRESHOLD = 12;
+const OVERSCAN_SCREEN_PX = 520;
+const SAFE_MARGIN_SCREEN_PX = 160;
+
+function readCanvasThemeColors(): CanvasThemeColors {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return {
+      border: '#cbd5e1',
+      progress: '#0ea5e9',
+      ready: '#f59e0b',
+      blocked: '#ef4444',
+      closed: '#10b981',
+      deferred: '#64748b',
+      textFaint: '#94a3b8',
+      accent: '#3b82f6',
+    };
+  }
+  const style = getComputedStyle(document.documentElement);
+  const readVar = (name: string, fallback: string) =>
+    style.getPropertyValue(name).trim() || fallback;
+  return {
+    border: readVar('--br-border', '#cbd5e1'),
+    progress: readVar('--br-progress', '#0ea5e9'),
+    ready: readVar('--br-ready', '#f59e0b'),
+    blocked: readVar('--br-blocked', '#ef4444'),
+    closed: readVar('--br-closed', '#10b981'),
+    deferred: readVar('--br-deferred', '#64748b'),
+    textFaint: readVar('--br-text-faint', '#94a3b8'),
+    accent: readVar('--br-accent', '#3b82f6'),
+  };
+}
+
+function minimapColorForStatus(status: EffectiveStatus, colors: CanvasThemeColors): string {
+  switch (status) {
+    case 'closed':
+      return colors.closed;
+    case 'in_progress':
+      return colors.progress;
+    case 'ready':
+      return colors.ready;
+    case 'blocked':
+      return colors.blocked;
+    default:
+      return colors.deferred;
+  }
+}
+
+interface DagNodeCardProps {
+  node: DagNode;
+  x: number;
+  y: number;
+  nodeW: number;
+  nodeH: number;
+  compactCards: boolean;
+  isSelected: boolean;
+  isDimmed: boolean;
+  t: DagI18n;
+  onPinNode: (id: string | null) => void;
+  onOpenDrawer: (id: string) => void;
+  onDrillInto: (id: string) => void;
+}
+
+const DagNodeCard = React.memo(function DagNodeCard({
+  node,
+  x,
+  y,
+  nodeW,
+  nodeH,
+  compactCards,
+  isSelected,
+  isDimmed,
+  t,
+  onPinNode,
+  onOpenDrawer,
+  onDrillInto,
+}: DagNodeCardProps) {
+  const sub = node.subtreeCounts;
+  const subTotal = sub ? Math.max(sub.total, 1) : 1;
+
+  return (
+    <div
+      className={`br-dag-node status-${node.effectiveStatus} ${node.isStaleInProgress ? 'is-stale' : ''} ${compactCards ? 'compact' : ''} ${isSelected ? 'selected' : ''} ${isDimmed ? 'dimmed' : ''}`}
+      style={{
+        left: x,
+        top: y,
+        width: nodeW,
+        height: nodeH,
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onPinNode(node.id);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onOpenDrawer(node.id);
+      }}
+    >
+      <div className="br-dag-node-top">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+          <span title={t.statusTooltip(node.effectiveStatus, node.isStaleInProgress)}>
+            {node.effectiveStatus === 'in_progress' ? (
+              <span className={node.isStaleInProgress ? 'br-stale-dot' : 'br-pulse-dot'} />
+            ) : (
+              statusIcon(node.effectiveStatus)
+            )}
+          </span>
+          <span className="br-mono" style={{ color: 'var(--br-text-faint)' }}>
+            {node.id}
+          </span>
+          <PriorityPill priority={node.priority} />
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+          {(node.effectiveStatus === 'in_progress' || node.freshness === 'hot') && (
+            <FreshnessBadge
+              freshness={node.freshness}
+              ageHours={node.ageHours}
+              isStaleInProgress={node.isStaleInProgress}
+            />
+          )}
+          {!compactCards && node.assignee && (
+            <span
+              className="br-pill"
+              style={{
+                fontSize: 10,
+                padding: '1px 5px',
+                maxWidth: 74,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+              title={node.assignee}
+            >
+              {node.assignee}
+            </span>
+          )}
+          <button
+            type="button"
+            className="br-node-info-btn"
+            title={t.openIssueDetailTitle}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenDrawer(node.id);
+            }}
+          >
+            ℹ
+          </button>
+        </div>
+      </div>
+
+      <div className="br-dag-node-title" title={node.title}>
+        {node.title}
+      </div>
+
+      {sub && sub.total > 0 && (
+        <div
+          className="br-node-prog"
+          title={t.subtasksTitle(sub.closed, sub.inProgress, sub.ready, sub.blocked)}
+        >
+          {sub.closed > 0 && (
+            <div
+              className="br-prog-seg-closed"
+              style={{ width: `${(sub.closed / subTotal) * 100}%` }}
+            />
+          )}
+          {sub.inProgress > 0 && (
+            <div
+              className="br-prog-seg-progress"
+              style={{ width: `${(sub.inProgress / subTotal) * 100}%` }}
+            />
+          )}
+          {sub.ready > 0 && (
+            <div
+              className="br-prog-seg-ready"
+              style={{ width: `${(sub.ready / subTotal) * 100}%` }}
+            />
+          )}
+          {sub.blocked > 0 && (
+            <div
+              className="br-prog-seg-blocked"
+              style={{ width: `${(sub.blocked / subTotal) * 100}%` }}
+            />
+          )}
+        </div>
+      )}
+
+      {!compactCards && (
+        <div className="br-dag-node-foot">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
+            {node.isFork && (
+              <span
+                className="br-pill br-pill-accent"
+                style={{ fontSize: 10, padding: '1px 5px' }}
+                title={t.nodeForkTooltip}
+              >
+                ⑂ Fork
+              </span>
+            )}
+            {node.isSyncGate && (
+              <span
+                className="br-pill br-pill-accent"
+                style={{ fontSize: 10, padding: '1px 5px' }}
+                title={t.nodeSyncGateTooltip(node.syncReadyInputs, node.syncTotalInputs)}
+              >
+                ⑃ {node.syncReadyInputs}/{node.syncTotalInputs}
+              </span>
+            )}
+            {node.isOnCriticalPath && (
+              <span
+                className="br-pill"
+                style={{
+                  fontSize: 10,
+                  padding: '1px 5px',
+                  background: 'var(--br-ready-soft)',
+                  color: 'var(--br-ready)',
+                  borderColor: 'transparent',
+                }}
+                title={t.nodeCritPathTooltip}
+              >
+                {t.critBadge}
+              </span>
+            )}
+            {node.effectiveStatus === 'in_progress' && node.hasOpenBlockers && (
+              <span
+                className="br-pill br-pill-warn"
+                style={{ fontSize: 10, padding: '1px 5px' }}
+                title={t.blockerTagTooltip}
+              >
+                {t.blockerTag}
+              </span>
+            )}
+            {node.externalBlockers.length > 0 && (
+              <span
+                className="br-pill"
+                style={{ fontSize: 10, padding: '1px 5px' }}
+                title={t.externalBlockersTitle(node.externalBlockers.map((b) => b.id).join(', '))}
+              >
+                ⇠ {node.externalBlockers.length}
+              </span>
+            )}
+          </div>
+
+          {node.childCount > 0 && (
+            <button
+              type="button"
+              className="br-btn"
+              style={{ fontSize: 10, padding: '1px 6px' }}
+              title={sub ? t.drillIntoDetailedTitle(sub.closed, sub.total) : t.drillIntoTitle}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDrillInto(node.id);
+              }}
+            >
+              ↳ {sub ? `${sub.closed}/${sub.total}` : node.childCount}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
 
 interface DagCanvasProps {
   epicView: EpicRadarView;
@@ -58,12 +344,20 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
   const { t } = useI18n();
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const minimapRef = useRef<SVGSVGElement | null>(null);
-  const minimapViewportRef = useRef<SVGRectElement | null>(null);
+  const edgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapRef = useRef<HTMLDivElement | null>(null);
+  const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapViewportRef = useRef<HTMLDivElement | null>(null);
+  const minimapScaleRef = useRef({ scale: 1, ox: 0, oy: 0 });
+  const themeColorsRef = useRef<CanvasThemeColors>(readCanvasThemeColors());
+  const drawEdgesRef = useRef<(t: { zoom: number; x: number; y: number }) => void>(() => {});
+  const maybeUpdateCullBoundsRef = useRef<(t: { zoom: number; x: number; y: number }) => void>(() => {});
+  const cullBoundsRef = useRef<WorldRect | null>(null);
   const zoomLabelRef = useRef<HTMLSpanElement | null>(null);
 
   const [filter, setFilter] = useState<DagFilter>('all');
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const [cullBounds, setCullBounds] = useState<WorldRect | null>(null);
+  const [themeVersion, setThemeVersion] = useState(0);
   const [isolatedChain, setIsolatedChain] = useState(false);
   const [compactCards, setCompactCards] = useState(false);
   const [showStandalone, setShowStandalone] = useState(true);
@@ -447,11 +741,17 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
     const vp = viewportSizeRef.current;
     if (minimapViewportRef.current) {
       const z = next.zoom || 1;
-      minimapViewportRef.current.setAttribute('x', String(-next.x / z));
-      minimapViewportRef.current.setAttribute('y', String(-next.y / z));
-      minimapViewportRef.current.setAttribute('width', String(vp.w / z));
-      minimapViewportRef.current.setAttribute('height', String(vp.h / z));
+      const mm = minimapScaleRef.current;
+      const vx = mm.ox + (-next.x / z) * mm.scale;
+      const vy = mm.oy + (-next.y / z) * mm.scale;
+      const vw = Math.max(4, (vp.w / z) * mm.scale);
+      const vh = Math.max(4, (vp.h / z) * mm.scale);
+      minimapViewportRef.current.style.transform = `translate3d(${vx}px, ${vy}px, 0)`;
+      minimapViewportRef.current.style.width = `${vw}px`;
+      minimapViewportRef.current.style.height = `${vh}px`;
     }
+    drawEdgesRef.current(next);
+    maybeUpdateCullBoundsRef.current(next);
     if (zoomLabelRef.current) {
       zoomLabelRef.current.textContent = `${Math.round(next.zoom * 100)}%`;
     }
@@ -694,8 +994,8 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
     }
   };
 
-  // Connected highlight set for hovered or pinned node
-  const focusNodeId = hoveredNodeId ?? pinnedNodeId;
+  // Connected highlight set for pinned node
+  const focusNodeId = pinnedNodeId;
   const connectedSet = useMemo(() => {
     if (!focusNodeId || !layout.posMap.has(focusNodeId)) return null;
     const allowed = new Set(renderedNodes.map((n) => n.id));
@@ -760,15 +1060,208 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
     }
   };
 
+  // Sync theme colors for 2D canvas renderers when host theme toggles
+  useEffect(() => {
+    themeColorsRef.current = readCanvasThemeColors();
+    if (typeof MutationObserver === 'undefined' || typeof document === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      themeColorsRef.current = readCanvasThemeColors();
+      setThemeVersion((v) => v + 1);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'style', 'class'],
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  // Buffered DOM virtualization for large DAGs
+  const maybeUpdateCullBounds = useCallback(
+    (next: { zoom: number; x: number; y: number }) => {
+      const shouldVirtualize =
+        renderedNodes.length > VIRTUALIZE_NODE_THRESHOLD ||
+        layout.waveColumns.length > VIRTUALIZE_WAVE_THRESHOLD;
+      if (!shouldVirtualize) {
+        if (cullBoundsRef.current !== null) {
+          cullBoundsRef.current = null;
+          setCullBounds(null);
+        }
+        return;
+      }
+      const vp = viewportSizeRef.current;
+      if (vp.w <= 0 || vp.h <= 0) return;
+      const z = next.zoom > 0 ? next.zoom : 1;
+      const visible = computeVisibleWorldRect(next, vp, 0);
+      const currentBuffered = cullBoundsRef.current;
+      if (
+        !currentBuffered ||
+        !isViewportInsideSafeMargin(visible, currentBuffered, SAFE_MARGIN_SCREEN_PX / z)
+      ) {
+        const nextBuffered = computeVisibleWorldRect(next, vp, OVERSCAN_SCREEN_PX / z);
+        cullBoundsRef.current = nextBuffered;
+        setCullBounds(nextBuffered);
+      }
+    },
+    [renderedNodes.length, layout.waveColumns.length],
+  );
+
+  maybeUpdateCullBoundsRef.current = maybeUpdateCullBounds;
+
+  useEffect(() => {
+    cullBoundsRef.current = null;
+    maybeUpdateCullBounds(transformRef.current);
+  }, [maybeUpdateCullBounds]);
+
+  // Precompute Bezier edge geometry and world-space bounding boxes once per layout/filter change
+  const precomputedEdges = useMemo<PrecomputedEdge[]>(
+    () => buildEdgeGeometries(visibleEdges, visibleSoftEdges, layout.posMap, nodeW, nodeH),
+    [visibleEdges, visibleSoftEdges, layout.posMap, nodeW, nodeH],
+  );
+
+  // Draw visible DAG edges onto viewport-sized 2D canvas
+  const drawEdgesCanvas = useCallback(
+    (transform: { zoom: number; x: number; y: number }) => {
+      const canvas = edgeCanvasRef.current;
+      const vp = viewportSizeRef.current;
+      if (!canvas || vp.w <= 0 || vp.h <= 0 || layout.stageW <= 0 || layout.stageH <= 0) {
+        return;
+      }
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetW = Math.max(1, Math.round(vp.w * dpr));
+      const targetH = Math.max(1, Math.round(vp.h * dpr));
+      if (canvas.width !== targetW) canvas.width = targetW;
+      if (canvas.height !== targetH) canvas.height = targetH;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const z = transform.zoom > 0 ? transform.zoom : 1;
+      ctx.setTransform(z * dpr, 0, 0, z * dpr, transform.x * dpr, transform.y * dpr);
+
+      const visibleRect = computeVisibleWorldRect(transform, vp, 24 / z);
+      const colors = themeColorsRef.current;
+      const drawArrows = z >= 0.35;
+
+      // Soft edges drawn first underneath dependency edges
+      for (const item of precomputedEdges) {
+        if (!rectsIntersect(item.bbox, visibleRect)) continue;
+        const { edge, isSoft, x1, y1, cp1x, cp1y, cp2x, cp2y, x2, y2 } = item;
+        const isHighlighted =
+          connectedSet === null || (connectedSet.has(edge.from) && connectedSet.has(edge.to));
+
+        if (isSoft) {
+          ctx.strokeStyle = colors.textFaint;
+          ctx.lineWidth = 1.3;
+          ctx.globalAlpha = isHighlighted ? 0.55 : 0.12;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
+          ctx.stroke();
+          continue;
+        }
+
+        const strokeColor = edge.isCyclic
+          ? colors.blocked
+          : edge.isCritical
+            ? colors.ready
+            : edge.isActiveFlow
+              ? colors.progress
+              : colors.border;
+
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = edge.isCritical || edge.isActiveFlow ? 2.2 : 1.5;
+        ctx.globalAlpha = isHighlighted ? (edge.isCritical || edge.isActiveFlow ? 0.95 : 0.72) : 0.14;
+        ctx.setLineDash(edge.isActiveFlow && !edge.isCyclic ? [6, 4] : []);
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x2, y2);
+        ctx.stroke();
+
+        if (drawArrows) {
+          const angle = Math.atan2(y2 - cp2y, x2 - cp2x);
+          const arrowSize = edge.isCritical || edge.isActiveFlow ? 6.5 : 5.5;
+          ctx.save();
+          ctx.translate(x2, y2);
+          ctx.rotate(angle);
+          ctx.fillStyle = strokeColor;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(-arrowSize * 1.4, -arrowSize * 0.65);
+          ctx.lineTo(-arrowSize * 1.05, 0);
+          ctx.lineTo(-arrowSize * 1.4, arrowSize * 0.65);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    },
+    [precomputedEdges, connectedSet, layout.stageW, layout.stageH, themeVersion],
+  );
+
+  drawEdgesRef.current = drawEdgesCanvas;
+
+  useEffect(() => {
+    drawEdgesCanvas(transformRef.current);
+  }, [drawEdgesCanvas]);
+
+  // Draw static minimap canvas once per layout/selection/theme change
+  useEffect(() => {
+    const canvas = minimapCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (layout.stageW <= 0 || layout.stageH <= 0) return;
+
+    const scale = Math.min(MINIMAP_W / layout.stageW, MINIMAP_H / layout.stageH);
+    const ox = (MINIMAP_W - layout.stageW * scale) / 2;
+    const oy = (MINIMAP_H - layout.stageH * scale) / 2;
+    minimapScaleRef.current = { scale, ox, oy };
+
+    ctx.setTransform(MINIMAP_DPR, 0, 0, MINIMAP_DPR, 0, 0);
+    const colors = themeColorsRef.current;
+
+    for (const node of renderedNodes) {
+      const pos = layout.posMap.get(node.id);
+      if (!pos) continue;
+      ctx.globalAlpha = connectedSet === null || connectedSet.has(node.id) ? 0.9 : 0.25;
+      ctx.fillStyle = minimapColorForStatus(node.effectiveStatus, colors);
+      ctx.fillRect(
+        ox + pos.x * scale,
+        oy + pos.y * scale,
+        Math.max(2, nodeW * scale),
+        Math.max(1.5, nodeH * scale),
+      );
+    }
+    ctx.globalAlpha = 1;
+
+    applyTransformDom(transformRef.current);
+  }, [renderedNodes, layout, nodeW, nodeH, connectedSet, themeVersion, showMinimap, hasOverflow, applyTransformDom]);
+
   // Minimap interaction
-  const panFromMinimapEvent = (e: React.MouseEvent<SVGSVGElement>) => {
-    const svg = minimapRef.current;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    const stageX = rx * layout.stageW;
-    const stageY = ry * layout.stageH;
+  const panFromMinimapEvent = (e: React.MouseEvent<HTMLDivElement>) => {
+    const mmEl = minimapRef.current;
+    if (!mmEl) return;
+    const rect = mmEl.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const localX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const localY = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    const mm = minimapScaleRef.current;
+    const canvasX = (localX / rect.width) * MINIMAP_W;
+    const canvasY = (localY / rect.height) * MINIMAP_H;
+    const stageX = Math.max(0, Math.min(layout.stageW, (canvasX - mm.ox) / (mm.scale || 1)));
+    const stageY = Math.max(0, Math.min(layout.stageH, (canvasY - mm.oy) / (mm.scale || 1)));
     const vp = viewportSizeRef.current;
     const base = pendingTransformRef.current ?? transformRef.current;
     scheduleTransform({
@@ -778,300 +1271,62 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
     });
   };
 
-  const renderEdgePath = useCallback(
-    (edge: DagEdge, idx: number, isSoft: boolean) => {
-      const pFrom = layout.posMap.get(edge.from);
-      const pTo = layout.posMap.get(edge.to);
-      if (!pFrom || !pTo) return null;
-
-      const x1 = pFrom.x + nodeW;
-      const y1 = pFrom.y + nodeH / 2;
-      const x2 = pTo.x;
-      const y2 = pTo.y + nodeH / 2;
-
-      const isHighlighted =
-        connectedSet === null || (connectedSet.has(edge.from) && connectedSet.has(edge.to));
-
-      let pathD: string;
-      if (x2 >= x1 + 10) {
-        const cx = (x1 + x2) / 2;
-        pathD = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
-      } else {
-        const offset = 36 + (idx % 3) * 14;
-        const topY = Math.min(y1, y2) - offset;
-        pathD = `M ${x1} ${y1} C ${x1 + 36} ${topY}, ${x2 - 36} ${topY}, ${x2} ${y2}`;
-      }
-
-      if (isSoft) {
-        return (
-          <path
-            key={`soft-${edge.from}-${edge.to}-${idx}`}
-            d={pathD}
-            fill="none"
-            stroke="var(--br-text-faint)"
-            strokeWidth={1.3}
-            strokeDasharray="4 4"
-            opacity={isHighlighted ? 0.55 : 0.12}
-          />
-        );
-      }
-
-      const stroke = edge.isCyclic
-        ? 'var(--br-blocked)'
-        : edge.isCritical
-          ? 'var(--br-ready)'
-          : edge.isActiveFlow
-            ? 'var(--br-progress)'
-            : 'var(--br-border)';
-
-      const marker = edge.isCritical
-        ? 'url(#br-arrow-critical)'
-        : edge.isActiveFlow
-          ? 'url(#br-arrow-active)'
-          : 'url(#br-arrow-default)';
-
-      return (
-        <path
-          key={`edge-${edge.from}-${edge.to}-${idx}`}
-          d={pathD}
-          fill="none"
-          stroke={stroke}
-          strokeWidth={edge.isCritical || edge.isActiveFlow ? 2.2 : 1.5}
-          markerEnd={marker}
-          className={edge.isActiveFlow && !edge.isCyclic ? 'br-edge-flow' : undefined}
-          opacity={isHighlighted ? (edge.isCritical || edge.isActiveFlow ? 0.95 : 0.72) : 0.14}
-        />
+  const virtualizedNodes = useMemo(() => {
+    if (renderedNodes.length <= VIRTUALIZE_NODE_THRESHOLD || !cullBounds) {
+      return renderedNodes;
+    }
+    return renderedNodes.filter((node) => {
+      if (node.id === pinnedNodeId) return true;
+      const pos = layout.posMap.get(node.id);
+      if (!pos) return false;
+      return rectsIntersect(
+        { left: pos.x, top: pos.y, right: pos.x + nodeW, bottom: pos.y + nodeH },
+        cullBounds,
       );
-    },
-    [layout.posMap, nodeW, nodeH, connectedSet],
-  );
+    });
+  }, [renderedNodes, cullBounds, pinnedNodeId, layout.posMap, nodeW, nodeH]);
 
-  const edgeLayer = useMemo(
-    () => (
-      <>
-        {visibleSoftEdges.map((edge, idx) => renderEdgePath(edge, idx, true))}
-        {visibleEdges.map((edge, idx) => renderEdgePath(edge, idx, false))}
-      </>
-    ),
-    [visibleSoftEdges, visibleEdges, renderEdgePath],
-  );
-
-  const minimapNodeRects = useMemo(
-    () =>
-      renderedNodes.map((node) => {
-        const pos = layout.posMap.get(node.id);
-        if (!pos) return null;
-        return (
-          <rect
-            key={`mm-${node.id}`}
-            x={pos.x}
-            y={pos.y}
-            width={nodeW}
-            height={nodeH}
-            rx={12}
-            fill={nodeColorForMinimap(node)}
-            opacity={connectedSet === null || connectedSet.has(node.id) ? 0.9 : 0.25}
-          />
-        );
-      }),
-    [renderedNodes, layout.posMap, nodeW, nodeH, connectedSet],
-  );
+  const visibleWaveColumns = useMemo(() => {
+    if (layout.waveColumns.length <= VIRTUALIZE_WAVE_THRESHOLD || !cullBounds) {
+      return layout.waveColumns;
+    }
+    return layout.waveColumns.filter((col) =>
+      rectsIntersect(
+        {
+          left: col.x - 10,
+          top: 0,
+          right: col.x + nodeW + 10,
+          bottom: layout.trackHeight,
+        },
+        cullBounds,
+      ),
+    );
+  }, [layout.waveColumns, layout.trackHeight, cullBounds, nodeW]);
 
   const nodesLayer = useMemo(
     () =>
-      renderedNodes.map((node) => {
+      virtualizedNodes.map((node) => {
         const pos = layout.posMap.get(node.id);
         if (!pos) return null;
-        const isSelected = pinnedNodeId === node.id;
-        const isDimmed = connectedSet !== null && !connectedSet.has(node.id);
-        const sub = node.subtreeCounts;
-        const subTotal = sub ? Math.max(sub.total, 1) : 1;
-
         return (
-          <div
+          <DagNodeCard
             key={node.id}
-            className={`br-dag-node status-${node.effectiveStatus} ${node.isStaleInProgress ? 'is-stale' : ''} ${compactCards ? 'compact' : ''} ${isSelected ? 'selected' : ''} ${isDimmed ? 'dimmed' : ''}`}
-            style={{
-              left: pos.x,
-              top: pos.y,
-              width: nodeW,
-              height: nodeH,
-            }}
-            onMouseEnter={() => setHoveredNodeId(node.id)}
-            onMouseLeave={() => setHoveredNodeId((prev) => (prev === node.id ? null : prev))}
-            onClick={(e) => {
-              e.stopPropagation();
-              onPinNode(node.id);
-            }}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              onOpenDrawer(node.id);
-            }}
-          >
-            <div className="br-dag-node-top">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                <span title={t.statusTooltip(node.effectiveStatus, node.isStaleInProgress)}>
-                  {node.effectiveStatus === 'in_progress' ? (
-                    <span className={node.isStaleInProgress ? 'br-stale-dot' : 'br-pulse-dot'} />
-                  ) : (
-                    statusIcon(node.effectiveStatus)
-                  )}
-                </span>
-                <span className="br-mono" style={{ color: 'var(--br-text-faint)' }}>
-                  {node.id}
-                </span>
-                <PriorityPill priority={node.priority} />
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                {(node.effectiveStatus === 'in_progress' || node.freshness === 'hot') && (
-                  <FreshnessBadge
-                    freshness={node.freshness}
-                    ageHours={node.ageHours}
-                    isStaleInProgress={node.isStaleInProgress}
-                  />
-                )}
-                {!compactCards && node.assignee && (
-                  <span
-                    className="br-pill"
-                    style={{
-                      fontSize: 10,
-                      padding: '1px 5px',
-                      maxWidth: 74,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                    title={node.assignee}
-                  >
-                    {node.assignee}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="br-node-info-btn"
-                  title={t.openIssueDetailTitle}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenDrawer(node.id);
-                  }}
-                >
-                  ℹ
-                </button>
-              </div>
-            </div>
-
-            <div className="br-dag-node-title" title={node.title}>
-              {node.title}
-            </div>
-
-            {sub && sub.total > 0 && (
-              <div
-                className="br-node-prog"
-                title={t.subtasksTitle(sub.closed, sub.inProgress, sub.ready, sub.blocked)}
-              >
-                {sub.closed > 0 && (
-                  <div
-                    className="br-prog-seg-closed"
-                    style={{ width: `${(sub.closed / subTotal) * 100}%` }}
-                  />
-                )}
-                {sub.inProgress > 0 && (
-                  <div
-                    className="br-prog-seg-progress"
-                    style={{ width: `${(sub.inProgress / subTotal) * 100}%` }}
-                  />
-                )}
-                {sub.ready > 0 && (
-                  <div
-                    className="br-prog-seg-ready"
-                    style={{ width: `${(sub.ready / subTotal) * 100}%` }}
-                  />
-                )}
-                {sub.blocked > 0 && (
-                  <div
-                    className="br-prog-seg-blocked"
-                    style={{ width: `${(sub.blocked / subTotal) * 100}%` }}
-                  />
-                )}
-              </div>
-            )}
-
-            {!compactCards && (
-              <div className="br-dag-node-foot">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
-                  {node.isFork && (
-                    <span
-                      className="br-pill br-pill-accent"
-                      style={{ fontSize: 10, padding: '1px 5px' }}
-                      title={t.nodeForkTooltip}
-                    >
-                      ⑂ Fork
-                    </span>
-                  )}
-                  {node.isSyncGate && (
-                    <span
-                      className="br-pill br-pill-accent"
-                      style={{ fontSize: 10, padding: '1px 5px' }}
-                      title={t.nodeSyncGateTooltip(node.syncReadyInputs, node.syncTotalInputs)}
-                    >
-                      ⑃ {node.syncReadyInputs}/{node.syncTotalInputs}
-                    </span>
-                  )}
-                  {node.isOnCriticalPath && (
-                    <span
-                      className="br-pill"
-                      style={{
-                        fontSize: 10,
-                        padding: '1px 5px',
-                        background: 'var(--br-ready-soft)',
-                        color: 'var(--br-ready)',
-                        borderColor: 'transparent',
-                      }}
-                      title={t.nodeCritPathTooltip}
-                    >
-                      {t.critBadge}
-                    </span>
-                  )}
-                  {node.effectiveStatus === 'in_progress' && node.hasOpenBlockers && (
-                    <span
-                      className="br-pill br-pill-warn"
-                      style={{ fontSize: 10, padding: '1px 5px' }}
-                      title={t.blockerTagTooltip}
-                    >
-                      {t.blockerTag}
-                    </span>
-                  )}
-                  {node.externalBlockers.length > 0 && (
-                    <span
-                      className="br-pill"
-                      style={{ fontSize: 10, padding: '1px 5px' }}
-                      title={t.externalBlockersTitle(node.externalBlockers.map((b) => b.id).join(', '))}
-                    >
-                      ⇠ {node.externalBlockers.length}
-                    </span>
-                  )}
-                </div>
-
-                {node.childCount > 0 && (
-                  <button
-                    type="button"
-                    className="br-btn"
-                    style={{ fontSize: 10, padding: '1px 6px' }}
-                    title={sub ? t.drillIntoDetailedTitle(sub.closed, sub.total) : t.drillIntoTitle}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDrillInto(node.id);
-                    }}
-                  >
-                    ↳ {sub ? `${sub.closed}/${sub.total}` : node.childCount}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+            node={node}
+            x={pos.x}
+            y={pos.y}
+            nodeW={nodeW}
+            nodeH={nodeH}
+            compactCards={compactCards}
+            isSelected={pinnedNodeId === node.id}
+            isDimmed={connectedSet !== null && !connectedSet.has(node.id)}
+            t={t}
+            onPinNode={onPinNode}
+            onOpenDrawer={onOpenDrawer}
+            onDrillInto={onDrillInto}
+          />
         );
       }),
-    [renderedNodes, layout.posMap, pinnedNodeId, connectedSet, compactCards, nodeW, nodeH, onPinNode, onOpenDrawer, onDrillInto, t],
+    [virtualizedNodes, layout.posMap, pinnedNodeId, connectedSet, compactCards, nodeW, nodeH, onPinNode, onOpenDrawer, onDrillInto, t],
   );
 
   const pinnedNode = pinnedNodeId ? epicView.nodes.find((n) => n.id === pinnedNodeId) : null;
@@ -1335,6 +1590,9 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
             </div>
           )}
 
+          {/* Viewport-sized 2D Canvas for DAG Edges */}
+          <canvas ref={edgeCanvasRef} className="br-dag-edge-canvas" />
+
           <div
             ref={stageRef}
             className="br-dag-stage"
@@ -1345,7 +1603,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
             }}
           >
             {/* Wave column backgrounds and headers (Top Connected Tracks Zone) */}
-            {layout.waveColumns.map((col) => {
+            {visibleWaveColumns.map((col) => {
               const summary = col.summary;
               const isParallel = Boolean(summary?.isParallelZone);
               return (
@@ -1438,62 +1696,15 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               </button>
             )}
 
-            {/* SVG Edges */}
-            <svg
-              width={layout.stageW}
-              height={layout.stageH}
-              style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
-            >
-              <defs>
-                <marker
-                  id="br-arrow-default"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--br-border)" />
-                </marker>
-                <marker
-                  id="br-arrow-active"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--br-progress)" />
-                </marker>
-                <marker
-                  id="br-arrow-critical"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 0 1 L 8 5 L 0 9 z" fill="var(--br-ready)" />
-                </marker>
-              </defs>
-
-              {edgeLayer}
-            </svg>
-
             {/* Nodes */}
             {nodesLayer}
           </div>
 
           {/* Minimap overlay */}
           {showMinimap && hasOverflow && (
-            <svg
+            <div
               ref={minimapRef}
               className="br-minimap"
-              viewBox={`0 0 ${layout.stageW} ${layout.stageH}`}
-              preserveAspectRatio="xMidYMid meet"
               onMouseDown={(e) => {
                 e.stopPropagation();
                 minimapDragging.current = true;
@@ -1513,18 +1724,14 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                 minimapDragging.current = false;
               }}
             >
-              {minimapNodeRects}
-              <rect
-                ref={minimapViewportRef}
-                x={-transformRef.current.x / (transformRef.current.zoom || 1)}
-                y={-transformRef.current.y / (transformRef.current.zoom || 1)}
-                width={viewportSizeRef.current.w / (transformRef.current.zoom || 1)}
-                height={viewportSizeRef.current.h / (transformRef.current.zoom || 1)}
-                fill="var(--br-accent-soft)"
-                stroke="var(--br-accent)"
-                strokeWidth={Math.max(8, layout.stageW * 0.004)}
+              <canvas
+                ref={minimapCanvasRef}
+                width={MINIMAP_W * MINIMAP_DPR}
+                height={MINIMAP_H * MINIMAP_DPR}
+                className="br-minimap-canvas"
               />
-            </svg>
+              <div ref={minimapViewportRef} className="br-minimap-viewport" />
+            </div>
           )}
         </div>
       )}

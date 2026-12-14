@@ -869,7 +869,7 @@ export const AppRoot: React.FC = () => {
   applyPayloadRef.current = applyPayload;
 
   useEffect(() => {
-    const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {});
+    const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {}, { autoResize: false });
     appRef.current = app;
 
     app.ontoolinput = () => {
@@ -900,6 +900,7 @@ export const AppRoot: React.FC = () => {
     };
 
     let disposed = false;
+    let cleanupAutoResize: (() => void) | undefined;
     app
       .connect()
       .then(() => {
@@ -910,6 +911,10 @@ export const AppRoot: React.FC = () => {
           applyThemeContext(ctx);
           if (ctx.locale) {
             setHostLocale(ctx.locale);
+          }
+          const dims = ctx.containerDimensions;
+          if (dims && 'maxHeight' in dims && dims.maxHeight !== undefined) {
+            cleanupAutoResize = app.setupSizeChangedNotifications();
           }
         }
         const caps = app.getHostCapabilities();
@@ -925,6 +930,7 @@ export const AppRoot: React.FC = () => {
 
     return () => {
       disposed = true;
+      cleanupAutoResize?.();
     };
   }, []);
 

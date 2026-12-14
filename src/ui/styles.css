@@ -372,13 +372,14 @@ body,
   flex-direction: column;
   gap: 10px;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 220px;
+  contain: layout style paint;
+  transition: border-color 0.15s ease;
 }
 
 .br-epic-card:hover {
   border-color: var(--br-accent);
-  box-shadow: var(--br-shadow);
-  transform: translateY(-1px);
 }
 
 .br-epic-card-head {
@@ -649,6 +650,7 @@ body,
   touch-action: none;
   background-image: radial-gradient(var(--br-border-soft) 1px, transparent 1px);
   background-size: 20px 20px;
+  contain: strict;
 }
 
 .br-dag-viewport.dragging {
@@ -659,10 +661,20 @@ body,
   will-change: transform;
 }
 
+.br-dag-edge-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .br-dag-stage {
   position: absolute;
   top: 0;
   left: 0;
+  z-index: 2;
   transform-origin: 0 0;
 }
 
@@ -720,9 +732,13 @@ body,
   justify-content: space-between;
   gap: 5px;
   cursor: pointer;
-  transition: opacity 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  contain: layout style paint;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
   overflow: hidden;
+}
+
+.br-dag-node:hover {
+  border-color: var(--br-accent);
 }
 
 .br-dag-node::before {
@@ -874,6 +890,25 @@ body,
   box-shadow: var(--br-shadow);
   overflow: hidden;
   cursor: crosshair;
+}
+
+.br-minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.br-minimap-viewport {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: var(--br-accent-soft);
+  border: 1.5px solid var(--br-accent);
+  border-radius: 2px;
+  pointer-events: none;
+  will-change: transform;
+  box-sizing: border-box;
 }
 
 .br-epic-header.compact {
@@ -1426,9 +1461,18 @@ body,
 }
 
 .br-skel {
+  position: relative;
+  overflow: hidden;
   border-radius: 6px;
-  background: linear-gradient(110deg, var(--br-skel-base) 15%, var(--br-skel-shine) 42%, var(--br-skel-base) 70%);
-  background-size: 220% 100%;
+  background: var(--br-skel-base);
+}
+
+.br-skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(110deg, transparent 15%, var(--br-skel-shine) 50%, transparent 85%);
   animation: br-skel-shimmer 1.5s ease-in-out infinite;
 }
 
@@ -1446,8 +1490,8 @@ body,
 }
 
 @keyframes br-skel-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -20% 0; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1456,8 +1500,11 @@ body,
   .br-loader-ring-inner,
   .br-loader-edge,
   .br-loader-bar,
-  .br-skel {
+  .br-skel::after {
     animation: none;
+  }
+  .br-skel::after {
+    display: none;
   }
   .br-loader-bar {
     transform: translateX(65%);
