@@ -286,3 +286,48 @@ test('buildPortfolio separates standalone root features from nested and epic ite
   assert.equal(withClosedPortfolio.features.length, 3);
   assert.ok(withClosedPortfolio.features.some((f) => f.id === 'feat-closed'));
 });
+
+test('buildPortfolio computes velocityDaily14d and groups nested active streams under top root epic', () => {
+  const issues: BdIssueBrief[] = [
+    makeIssue('ep-top', { issue_type: 'epic', status: 'open', priority: 1 }),
+    makeIssue('ep-sub', { issue_type: 'epic', parent: 'ep-top', status: 'open' }),
+    makeIssue('t-parent', {
+      issue_type: 'task',
+      parent: 'ep-sub',
+      status: 'in_progress',
+      started_at: hoursAgoIso(3),
+      updated_at: hoursAgoIso(2),
+    }),
+    makeIssue('t-child', {
+      issue_type: 'task',
+      parent: 't-parent',
+      status: 'in_progress',
+      started_at: hoursAgoIso(1),
+      updated_at: hoursAgoIso(1),
+    }),
+    makeIssue('t-closed-today', {
+      parent: 'ep-top',
+      status: 'closed',
+      closed_at: hoursAgoIso(4),
+      updated_at: hoursAgoIso(4),
+    }),
+    makeIssue('t-closed-3d', {
+      parent: 'ep-top',
+      status: 'closed',
+      closed_at: hoursAgoIso(76),
+      updated_at: hoursAgoIso(76),
+    }),
+  ];
+
+  const portfolio = buildPortfolio(issues, { includeClosed: false });
+  assert.equal(portfolio.kpis.velocityDaily14d.length, 14);
+  assert.equal(portfolio.kpis.velocityDaily14d[13], 1);
+  assert.equal(portfolio.kpis.velocityDaily14d[10], 1);
+
+  const parentStream = portfolio.activeStreams.find((s) => s.id === 't-parent');
+  const childStream = portfolio.activeStreams.find((s) => s.id === 't-child');
+  assert.ok(parentStream && childStream);
+  assert.equal(parentStream.epicId, 'ep-top');
+  assert.equal(childStream.epicId, 'ep-top');
+  assert.equal(childStream.parentId, 't-parent');
+});

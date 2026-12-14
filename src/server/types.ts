@@ -182,6 +182,7 @@ export interface PortfolioActiveStream {
   assignee: string | null;
   epicId: string;
   epicTitle: string;
+  parentId?: string | null;
   isStandaloneLeaf?: boolean;
   startedAt: string | null;
   updatedAt: string | null;
@@ -205,6 +206,7 @@ export interface PortfolioSummary {
     staleInProgress: number;
     closedLast24h: number;
     closedLast7d: number;
+    velocityDaily14d: number[];
     totalReady: number;
     totalBlocked: number;
     totalClosed: number;

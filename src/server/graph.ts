@@ -938,6 +938,27 @@ function buildEpicDagQuick(
   return { dag, descendants, counts };
 }
 
+function findTopOpenRoot(
+  graph: HierarchyGraph,
+  issueId: string,
+  fallbackRoot: BdIssueBrief,
+): BdIssueBrief {
+  let top: BdIssueBrief = fallbackRoot;
+  let cur: string | undefined = issueId;
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const issue = graph.byId.get(cur);
+    if (issue && issue.status !== 'closed') {
+      if (issue.issue_type === 'epic' || (top.issue_type !== 'epic' && issue.issue_type === 'feature')) {
+        top = issue;
+      }
+    }
+    cur = graph.parentOf.get(cur);
+  }
+  return top;
+}
+
 function isRootFeature(graph: HierarchyGraph, issue: BdIssueBrief): boolean {
   if (issue.issue_type !== 'feature') return false;
   const seen = new Set<string>([issue.id]);
@@ -1077,12 +1098,14 @@ export function buildPortfolio(
         const isStale = ageHours >= STALE_HOURS;
         if (!isStale || isLeafFeature || activeItems.some((a) => a.id === i.id)) {
           if (!activeStreamsMap.has(i.id)) {
+            const topRoot = isLeafFeature ? root : findTopOpenRoot(graph, i.id, root);
             activeStreamsMap.set(i.id, {
               id: i.id,
               title: i.title,
               assignee: clampAssignee(i.assignee),
-              epicId: root.id,
-              epicTitle: root.title,
+              epicId: topRoot.id,
+              epicTitle: topRoot.title,
+              parentId: graph.parentOf.get(i.id) ?? null,
               isStandaloneLeaf: isLeafFeature || undefined,
               startedAt: i.started_at ?? null,
               updatedAt: i.updated_at ?? null,
@@ -1210,6 +1233,18 @@ export function buildPortfolio(
     }
   }
 
+  const velocityDaily14d = new Array<number>(14).fill(0);
+  const DAY_MS = 86_400_000;
+  for (const issue of graph.byId.values()) {
+    if (issue.status !== 'closed' || !issue.closed_at) continue;
+    const closedMs = Date.parse(issue.closed_at);
+    if (!Number.isFinite(closedMs) || nowMs < closedMs) continue;
+    const daysAgo = Math.floor((nowMs - closedMs) / DAY_MS);
+    if (daysAgo >= 0 && daysAgo < 14) {
+      velocityDaily14d[13 - daysAgo] += 1;
+    }
+  }
+
   sortPortfolioCards(epicCards);
   sortPortfolioCards(featureCards);
 
@@ -1218,7 +1253,7 @@ export function buildPortfolio(
   );
   const liveStreams = sortedStreams.filter((s) => !s.isStale);
   const staleStreams = sortedStreams.filter((s) => s.isStale);
-  const activeStreams = [...liveStreams, ...staleStreams].slice(0, 24);
+  const activeStreams = [...liveStreams, ...staleStreams].slice(0, 48);
 
   const countActiveRoots = (roots: BdIssueBrief[]) =>
     roots.filter((e) => {
@@ -1244,6 +1279,7 @@ export function buildPortfolio(
       staleInProgress: staleInProgressTotal,
       closedLast24h: closedLast24hTotal,
       closedLast7d: closedLast7dTotal,
+      velocityDaily14d,
       totalReady,
       totalBlocked,
       totalClosed,

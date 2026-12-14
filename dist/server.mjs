@@ -17108,7 +17108,7 @@ async function readDiskPortfolioSnapshot(repoPath, includeClosed) {
   try {
     const raw = await fs.readFile(filePath, "utf8");
     const parsed = JSON.parse(raw);
-    if (typeof parsed.fetchedAt === "number" && parsed.portfolio && parsed.repoSummary && typeof parsed.portfolio === "object" && Array.isArray(parsed.portfolio.features)) {
+    if (typeof parsed.fetchedAt === "number" && parsed.portfolio && parsed.repoSummary && typeof parsed.portfolio === "object" && Array.isArray(parsed.portfolio.features) && Array.isArray(parsed.portfolio.kpis?.velocityDaily14d)) {
       return parsed;
     }
   } catch {
@@ -18341,6 +18341,22 @@ function buildEpicDagQuick(graph, epicId, nowMs) {
   const dag = computeDagForItems(graph, itemIds, subtreeMap, new Set(descendants), nowMs);
   return { dag, descendants, counts };
 }
+function findTopOpenRoot(graph, issueId, fallbackRoot) {
+  let top = fallbackRoot;
+  let cur = issueId;
+  const seen = /* @__PURE__ */ new Set();
+  while (cur && !seen.has(cur)) {
+    seen.add(cur);
+    const issue2 = graph.byId.get(cur);
+    if (issue2 && issue2.status !== "closed") {
+      if (issue2.issue_type === "epic" || top.issue_type !== "epic" && issue2.issue_type === "feature") {
+        top = issue2;
+      }
+    }
+    cur = graph.parentOf.get(cur);
+  }
+  return top;
+}
 function isRootFeature(graph, issue2) {
   if (issue2.issue_type !== "feature") return false;
   const seen = /* @__PURE__ */ new Set([issue2.id]);
@@ -18451,12 +18467,14 @@ function buildPortfolio(issues, options = {}) {
         const isStale = ageHours >= STALE_HOURS;
         if (!isStale || isLeafFeature || activeItems.some((a) => a.id === i.id)) {
           if (!activeStreamsMap.has(i.id)) {
+            const topRoot = isLeafFeature ? root : findTopOpenRoot(graph, i.id, root);
             activeStreamsMap.set(i.id, {
               id: i.id,
               title: i.title,
               assignee: clampAssignee(i.assignee),
-              epicId: root.id,
-              epicTitle: root.title,
+              epicId: topRoot.id,
+              epicTitle: topRoot.title,
+              parentId: graph.parentOf.get(i.id) ?? null,
               isStandaloneLeaf: isLeafFeature || void 0,
               startedAt: i.started_at ?? null,
               updatedAt: i.updated_at ?? null,
@@ -18565,6 +18583,17 @@ function buildPortfolio(issues, options = {}) {
       if (isClosedWithinHours(issue2.closed_at, nowMs, STALE_HOURS)) closedLast7dTotal += 1;
     }
   }
+  const velocityDaily14d = new Array(14).fill(0);
+  const DAY_MS = 864e5;
+  for (const issue2 of graph.byId.values()) {
+    if (issue2.status !== "closed" || !issue2.closed_at) continue;
+    const closedMs = Date.parse(issue2.closed_at);
+    if (!Number.isFinite(closedMs) || nowMs < closedMs) continue;
+    const daysAgo = Math.floor((nowMs - closedMs) / DAY_MS);
+    if (daysAgo >= 0 && daysAgo < 14) {
+      velocityDaily14d[13 - daysAgo] += 1;
+    }
+  }
   sortPortfolioCards(epicCards);
   sortPortfolioCards(featureCards);
   const sortedStreams = Array.from(activeStreamsMap.values()).sort(
@@ -18572,7 +18601,7 @@ function buildPortfolio(issues, options = {}) {
   );
   const liveStreams = sortedStreams.filter((s) => !s.isStale);
   const staleStreams = sortedStreams.filter((s) => s.isStale);
-  const activeStreams = [...liveStreams, ...staleStreams].slice(0, 24);
+  const activeStreams = [...liveStreams, ...staleStreams].slice(0, 48);
   const countActiveRoots = (roots) => roots.filter((e) => {
     if (e.status === "in_progress") return true;
     const desc = collectDescendants(graph, e.id);
@@ -18594,6 +18623,7 @@ function buildPortfolio(issues, options = {}) {
       staleInProgress: staleInProgressTotal,
       closedLast24h: closedLast24hTotal,
       closedLast7d: closedLast7dTotal,
+      velocityDaily14d,
       totalReady,
       totalBlocked,
       totalClosed,

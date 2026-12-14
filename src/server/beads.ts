@@ -108,7 +108,8 @@ export async function readDiskPortfolioSnapshot(
       parsed.portfolio &&
       parsed.repoSummary &&
       typeof parsed.portfolio === 'object' &&
-      Array.isArray(parsed.portfolio.features)
+      Array.isArray(parsed.portfolio.features) &&
+      Array.isArray(parsed.portfolio.kpis?.velocityDaily14d)
     ) {
       return parsed as PortfolioDiskSnapshot;
     }
