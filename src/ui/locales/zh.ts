@@ -381,4 +381,7 @@ export const ZH: Messages = {
 
   loadingPortfolioAria: '正在加载史诗总览',
   loadingEpicAria: '正在加载史诗图谱',
+  loadingConnectingSubtitle: '正在连接 MCP 宿主…',
+  loadingPortfolioSubtitle: '正在扫描仓库、史诗与并行工作流…',
+  loadingEpicSubtitle: '正在计算依赖波次、里程碑与关键路径…',
 };

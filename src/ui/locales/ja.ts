@@ -381,4 +381,7 @@ export const JA: Messages = {
 
   loadingPortfolioAria: 'エピック一覧を読み込み中',
   loadingEpicAria: 'エピックマップを読み込み中',
+  loadingConnectingSubtitle: 'MCP ホストに接続中…',
+  loadingPortfolioSubtitle: 'リポジトリ・エピック・進行中チェーンをスキャン中…',
+  loadingEpicSubtitle: '依存ウェーブ・マイルストーン・クリティカルパスを計算中…',
 };

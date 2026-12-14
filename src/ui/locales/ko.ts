@@ -381,4 +381,7 @@ export const KO: Messages = {
 
   loadingPortfolioAria: '에픽 포트폴리오 불러오는 중',
   loadingEpicAria: '에픽 맵 불러오는 중',
+  loadingConnectingSubtitle: 'MCP 호스트에 연결 중…',
+  loadingPortfolioSubtitle: '저장소, 에픽 및 병렬 워크스트림 스캔 중…',
+  loadingEpicSubtitle: '의존성 웨이브, 마일스톤 및 임계 경로 계산 중…',
 };

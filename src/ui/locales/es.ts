@@ -382,4 +382,7 @@ export const ES: Messages = {
 
   loadingPortfolioAria: 'Cargando portafolio de épicas',
   loadingEpicAria: 'Cargando mapa de épica',
+  loadingConnectingSubtitle: 'Conectando al host MCP…',
+  loadingPortfolioSubtitle: 'Escaneando repositorios, épicas y flujos activos…',
+  loadingEpicSubtitle: 'Calculando olas de dependencias, hitos y ruta crítica…',
 };

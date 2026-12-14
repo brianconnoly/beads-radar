@@ -352,8 +352,12 @@ const RadarShell: React.FC<RadarInnerProps> = ({
           <div className="br-banner-warn">{t.cachedWarning(warning)}</div>
         )}
 
-        {!demoMode && loading && mode === 'portfolio' && !portfolio && <PortfolioSkeleton />}
-        {!demoMode && loading && mode === 'epic' && !epicView && <EpicSkeleton />}
+        {!demoMode && loading && mode === 'portfolio' && !portfolio && (
+          <PortfolioSkeleton connected={connected} />
+        )}
+        {!demoMode && loading && mode === 'epic' && !epicView && (
+          <EpicSkeleton connected={connected} />
+        )}
 
         {showBdNotFound && (
           <BdNotFoundView
@@ -528,6 +532,7 @@ export const AppRoot: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
+  const userSelectedLocaleRef = useRef<Locale | null>(null);
   const effectiveLocale = prefs.locale ?? detectLocale(hostLocale);
 
   const mergeRepoSummary = useCallback((summary?: RepoSummary) => {
@@ -792,7 +797,12 @@ export const AppRoot: React.FC = () => {
           : 'portfolio';
       setMode(nextMode);
       if (payload.prefs) {
-        setPrefs((prev) => ({ ...prev, ...payload.prefs }));
+        const incomingPrefs = payload.prefs;
+        setPrefs((prev) => ({
+          ...prev,
+          ...incomingPrefs,
+          locale: userSelectedLocaleRef.current ?? incomingPrefs.locale ?? prev.locale,
+        }));
       }
       if (payload.environment) {
         setEnvironment(payload.environment);
@@ -847,6 +857,9 @@ export const AppRoot: React.FC = () => {
     }
   }, [demoMode, effectiveLocale, prefs.includeClosed, selectedIssueId]);
 
+  const applyPayloadRef = useRef(applyPayload);
+  applyPayloadRef.current = applyPayload;
+
   useEffect(() => {
     const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {});
     appRef.current = app;
@@ -860,7 +873,7 @@ export const AppRoot: React.FC = () => {
 
     app.ontoolresult = (result) => {
       if (result?.structuredContent) {
-        applyPayload(result.structuredContent as unknown as RadarPayload);
+        applyPayloadRef.current(result.structuredContent as unknown as RadarPayload);
       } else {
         setLoading(false);
       }
@@ -905,7 +918,7 @@ export const AppRoot: React.FC = () => {
     return () => {
       disposed = true;
     };
-  }, [applyPayload]);
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     if (demoMode) return;
@@ -1013,8 +1026,10 @@ export const AppRoot: React.FC = () => {
   };
 
   const updatePrefs = async (patch: Partial<RadarPrefs>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
+    if (patch.locale) {
+      userSelectedLocaleRef.current = patch.locale;
+    }
+    setPrefs((prev) => ({ ...prev, ...patch }));
     if (demoMode && patch.locale === undefined && patch.showSoftEdges === undefined) {
       return;
     }

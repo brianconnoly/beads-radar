@@ -382,4 +382,7 @@ export const DE: Messages = {
 
   loadingPortfolioAria: 'Lade Epic-Portfolio',
   loadingEpicAria: 'Lade Epic-Karte',
+  loadingConnectingSubtitle: 'Verbinde mit MCP-Host…',
+  loadingPortfolioSubtitle: 'Scanne Repositories, Epics & aktive Stränge…',
+  loadingEpicSubtitle: 'Berechne Abhängigkeitswellen, Meilensteine & kritischen Pfad…',
 };

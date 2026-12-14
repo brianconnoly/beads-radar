@@ -409,4 +409,7 @@ export const RU: Messages = {
   // Skeletons
   loadingPortfolioAria: 'Загрузка обзора эпиков',
   loadingEpicAria: 'Загрузка карты эпика',
+  loadingConnectingSubtitle: 'Подключение к хосту MCP…',
+  loadingPortfolioSubtitle: 'Сканируем репозитории, эпики и активные потоки…',
+  loadingEpicSubtitle: 'Строим волны зависимостей, вехи и критический путь…',
 };

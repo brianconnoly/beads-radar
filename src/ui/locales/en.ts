@@ -408,4 +408,7 @@ export const EN = {
   // Skeletons
   loadingPortfolioAria: 'Loading epic portfolio',
   loadingEpicAria: 'Loading epic map',
+  loadingConnectingSubtitle: 'Connecting to MCP host…',
+  loadingPortfolioSubtitle: 'Scanning repositories, epics & active workstreams…',
+  loadingEpicSubtitle: 'Computing dependency waves, milestones & critical path…',
 };

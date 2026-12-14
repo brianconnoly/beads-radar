@@ -383,4 +383,7 @@ export const FR: Messages = {
 
   loadingPortfolioAria: 'Chargement du portefeuille',
   loadingEpicAria: "Chargement de la carte d'épic",
+  loadingConnectingSubtitle: 'Connexion à l’hôte MCP…',
+  loadingPortfolioSubtitle: 'Analyse des dépôts, épics et flux actifs…',
+  loadingEpicSubtitle: 'Calcul des vagues de dépendances, jalons et chemin critique…',
 };
