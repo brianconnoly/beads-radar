@@ -533,6 +533,8 @@ export const AppRoot: React.FC = () => {
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const userSelectedLocaleRef = useRef<Locale | null>(null);
+  const currentEpicIdRef = useRef<string | null>(null);
+  currentEpicIdRef.current = mode === 'epic' ? (epicView?.epic.id ?? null) : null;
   const effectiveLocale = prefs.locale ?? detectLocale(hostLocale);
 
   const mergeRepoSummary = useCallback((summary?: RepoSummary) => {
@@ -674,6 +676,12 @@ export const AppRoot: React.FC = () => {
 
       const targetRepo = repoOverride ?? activeRepo;
       if (!targetRepo) return;
+      if (currentEpicIdRef.current !== epicId) {
+        setMode('epic');
+        setEpicView(null);
+        setSelectedIssueId(null);
+        setIssueDetail(null);
+      }
       setLoading(true);
       setError(null);
       setErrorCode(null);
