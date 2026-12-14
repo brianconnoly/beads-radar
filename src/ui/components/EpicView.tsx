@@ -84,16 +84,25 @@ export const EpicView: React.FC<EpicViewProps> = ({
                 >
                   {epic.title}
                 </span>
-                <span className="br-pill">
+                <span
+                  className="br-pill"
+                  title={t.epicCompactProgressTooltip(counts.completionPct, counts.closed, counts.total)}
+                >
                   <strong>{counts.completionPct}%</strong> ({counts.closed}/{counts.total})
                 </span>
                 {pulse.liveInProgress7d > 0 && (
-                  <span className="br-pill br-pill-accent">
+                  <span
+                    className="br-pill br-pill-accent"
+                    title={t.epicLivePillTooltip(pulse.liveInProgress7d, pulse.liveInProgress24h)}
+                  >
                     {t.liveHeaderPill(pulse.liveInProgress7d)}
                   </span>
                 )}
                 {pulse.closedLast7d > 0 && (
-                  <span className="br-pill br-pill-velocity">
+                  <span
+                    className="br-pill br-pill-velocity"
+                    title={t.closed7dTooltip(pulse.closedLast7d, pulse.closedLast24h)}
+                  >
                     {t.closed7dPill(pulse.closedLast7d)}
                   </span>
                 )}
@@ -107,6 +116,7 @@ export const EpicView: React.FC<EpicViewProps> = ({
                 type="button"
                 className={`br-seg-btn ${subTab === 'dag' ? 'active' : ''}`}
                 onClick={() => onSubTabChange('dag')}
+                title={t.dagMapTabTooltip}
               >
                 {t.dagMapTab}
               </button>
@@ -114,6 +124,7 @@ export const EpicView: React.FC<EpicViewProps> = ({
                 type="button"
                 className={`br-seg-btn ${subTab === 'chains' ? 'active' : ''}`}
                 onClick={() => onSubTabChange('chains')}
+                title={t.chainsMilestonesTabTooltip}
               >
                 {t.chainsMilestonesTab(epicView.activeChains.length)}
               </button>
@@ -143,7 +154,10 @@ export const EpicView: React.FC<EpicViewProps> = ({
               />
               <span style={{ fontSize: 16, fontWeight: 700 }}>{epic.title}</span>
               {pulse.closedLast7d > 0 && (
-                <span className="br-pill br-pill-velocity" title={t.closed24hTooltip(pulse.closedLast24h)}>
+                <span
+                  className="br-pill br-pill-velocity"
+                  title={t.closed7dTooltip(pulse.closedLast7d, pulse.closedLast24h)}
+                >
                   {t.closed7dHeaderPill(pulse.closedLast7d)}
                 </span>
               )}
@@ -152,30 +166,56 @@ export const EpicView: React.FC<EpicViewProps> = ({
             <ProgressBar counts={counts} />
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-              <span className="br-pill br-pill-accent">
+              <span
+                className="br-pill br-pill-accent"
+                title={t.epicLivePillTooltip(pulse.liveInProgress7d, pulse.liveInProgress24h)}
+              >
                 {t.epicLivePill} <strong>{pulse.liveInProgress7d}</strong>
                 {pulse.liveInProgress24h > 0 ? t.in24hParen(pulse.liveInProgress24h) : ''}
               </span>
               {pulse.staleInProgress > 0 && (
-                <span className="br-pill br-pill-stale">
+                <span
+                  className="br-pill br-pill-stale"
+                  title={t.epicStalePillTooltip(pulse.staleInProgress)}
+                >
                   {t.epicStalePill} <strong>{pulse.staleInProgress}</strong>
                 </span>
               )}
-              <span className="br-pill">
+              <span
+                className="br-pill"
+                title={t.epicReadyPillTooltip(parallelism.readyParallelCount)}
+              >
                 {t.epicReadyPill} <strong>{parallelism.readyParallelCount}</strong>
               </span>
-              <span className="br-pill">
+              <span
+                className="br-pill"
+                title={t.epicWaveWidthTooltip(parallelism.maxWaveWidth)}
+              >
                 {t.epicWaveWidthPill} <strong>{parallelism.maxWaveWidth}</strong>
               </span>
-              <span className="br-pill">
-                ⑂ Fork: <strong>{parallelism.forkCount}</strong> · ⑃ {t.epicMilestonesPrefix}{' '}
-                <strong>{parallelism.syncGateCount}</strong>
+              <span
+                className="br-pill"
+                title={t.epicForkCountTooltip(parallelism.forkCount)}
+              >
+                ⑂ Fork: <strong>{parallelism.forkCount}</strong>
               </span>
-              <span className="br-pill">
+              <span
+                className="br-pill"
+                title={t.epicSyncGateCountTooltip(parallelism.syncGateCount)}
+              >
+                ⑃ {t.epicMilestonesPrefix} <strong>{parallelism.syncGateCount}</strong>
+              </span>
+              <span
+                className="br-pill"
+                title={t.epicCritPathTooltip(parallelism.criticalPathLength)}
+              >
                 {t.epicCritPathPill} <strong>{parallelism.criticalPathLength}</strong>
               </span>
               {epicView.hasNestedHierarchy && (
-                <span className="br-pill">
+                <span
+                  className="br-pill"
+                  title={t.epicTreeTooltip(epicView.totalDescendants)}
+                >
                   {t.epicTreePill} <strong>{epicView.totalDescendants}</strong>
                 </span>
               )}

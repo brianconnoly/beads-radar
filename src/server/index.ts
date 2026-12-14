@@ -27,7 +27,12 @@ import {
 } from './beads.js';
 import { buildEpicRadar, buildHierarchyGraph, buildPortfolio } from './graph.js';
 import { StateStore } from './state.js';
-import type { DepthMode, RadarErrorCode, RadarPayload, RadarPrefs, RepoSummary } from './types.js';
+import type { DepthMode, Locale, RadarErrorCode, RadarPayload, RadarPrefs, RepoSummary } from './types.js';
+import { SUPPORTED_LOCALES } from './types.js';
+
+function isSupportedLocale(val: unknown): val is Locale {
+  return typeof val === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(val);
+}
 
 function classifyError(err: unknown): RadarErrorCode {
   if (isBdNotFoundError(err)) return 'bd_not_found';
@@ -377,7 +382,7 @@ const APP_ONLY_TOOLS = [
             depthMode: { type: 'string', enum: ['auto', 'milestones', 'all'] },
             autoRefresh: { type: 'boolean' },
             showSoftEdges: { type: 'boolean' },
-            locale: { type: 'string', enum: ['en', 'ru'] },
+            locale: { type: 'string', enum: [...SUPPORTED_LOCALES] },
           },
           additionalProperties: false,
         },
@@ -931,7 +936,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const patchPrefs =
         args.prefs && typeof args.prefs === 'object' ? (args.prefs as Partial<RadarPrefs>) : {};
       const nextPrefs: RadarPrefs = { ...cur.prefs, ...patchPrefs };
-      if (patchPrefs.locale !== undefined && patchPrefs.locale !== 'en' && patchPrefs.locale !== 'ru') {
+      if (patchPrefs.locale !== undefined && !isSupportedLocale(patchPrefs.locale)) {
         nextPrefs.locale = cur.prefs.locale;
       }
       return {

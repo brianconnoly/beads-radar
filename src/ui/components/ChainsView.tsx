@@ -71,14 +71,17 @@ const ChainCard: React.FC<{
           ageHours={chain.node.ageHours}
           isStaleInProgress={chain.node.isStaleInProgress}
         />
-        <span className="br-pill">
+        <span className="br-pill" title={t.unlocksCountTooltip(chain.unlocksCount)}>
           {t.unlocksCountLabel} <strong>{chain.unlocksCount}</strong>
         </span>
-        <span className="br-pill">
+        <span className="br-pill" title={t.remainingDepthTooltip(chain.remainingDepth)}>
           {t.remainingDepthLabel} <strong>{chain.remainingDepth}</strong>
         </span>
         {chain.hasOpenBlockers && (
-          <span className="br-pill br-pill-warn">
+          <span
+            className="br-pill br-pill-warn"
+            title={t.startedWithOpenBlockersTooltip}
+          >
             {t.startedWithOpenBlockers}
           </span>
         )}
@@ -205,7 +208,16 @@ export const ChainsView: React.FC<ChainsViewProps> = ({ epicView, onSelectNode }
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="br-pill br-pill-accent">
+                    <span
+                      className="br-pill br-pill-accent"
+                      title={
+                        m.kind === 'both'
+                          ? t.milestoneBothTooltip
+                          : m.kind === 'sync_gate'
+                            ? t.milestoneSyncTooltip(m.inClosedCount, m.inCount)
+                            : t.milestoneForkTooltip(m.outCount)
+                      }
+                    >
                       {m.kind === 'both'
                         ? t.milestoneBoth
                         : m.kind === 'sync_gate'
@@ -252,7 +264,10 @@ export const ChainsView: React.FC<ChainsViewProps> = ({ epicView, onSelectNode }
                   <span className="br-mono" style={{ color: 'var(--br-text-faint)' }}>
                     {b.node.id}
                   </span>
-                  <span className="br-pill br-pill-accent">
+                  <span
+                    className="br-pill br-pill-accent"
+                    title={t.bottleneckUnlocksTooltip(b.unlocksCount)}
+                  >
                     {t.bottleneckUnlocks(b.unlocksCount)}
                   </span>
                 </div>

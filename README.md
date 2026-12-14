@@ -12,7 +12,7 @@ Visual epic portfolio radar and parallel dependency DAG viewer for [Beads (`bd`)
   - Hierarchy depth switching (`Milestones (L1)` vs `All` descendants) and sub-epic drill-down.
 - **Active Chains & Milestones View**: Dedicated view for live workstreams (upstream + downstream tails), ready-to-start parallel queue, milestones, and bottlenecks.
 - **Progressive Loading & Fast Cache**: Self-contained disk snapshot + compact issue cache with instant shell startup and silent background synchronization.
-- **Bilingual & Theme-Aware**: English default with an `EN / RU` switcher (plus automatic host locale detection), full light and dark host theming, and onboarding states when `bd` or `.beads` repos are missing.
+- **9-Language & Theme-Aware UX**: Full UI, metric tooltips, and interactive demo mode in **English, Русский, 中文, 한국어, 日本語, Français, Español, Deutsch, and Português** (with automatic host locale detection and topbar language selector), full light and dark host theming, and guided setup when `bd` or `.beads` repos are missing.
 
 ## Prerequisites
 

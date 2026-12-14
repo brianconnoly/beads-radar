@@ -15,12 +15,13 @@ import {
 } from './components/SetupViews.js';
 import { EpicSkeleton, PortfolioSkeleton } from './components/Skeletons.js';
 import { getDemoEpicView, getDemoIssueDetail, getDemoPortfolio } from './demoData.js';
-import { detectLocale, I18nProvider, useI18n } from './i18n.js';
+import { detectLocale, I18nProvider, LOCALE_OPTIONS, useI18n } from './i18n.js';
 import type {
   BdIssueDetail,
   DepthMode,
   EnvironmentInfo,
   EpicRadarView,
+  Locale,
   PortfolioSummary,
   RadarErrorCode,
   RadarPayload,
@@ -276,14 +277,19 @@ const RadarShell: React.FC<RadarInnerProps> = ({
             </>
           )}
 
-          <button
-            type="button"
-            className="br-btn"
-            onClick={() => setLocale(locale === 'en' ? 'ru' : 'en')}
+          <select
+            className="br-select br-lang-select"
+            value={locale}
+            onChange={(e) => setLocale(e.target.value as Locale)}
             title={t.langToggleTitle}
+            aria-label={t.langToggleTitle}
           >
-            {locale.toUpperCase()}
-          </button>
+            {LOCALE_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.short} · {opt.nativeName}
+              </option>
+            ))}
+          </select>
 
           <button
             type="button"
@@ -296,7 +302,10 @@ const RadarShell: React.FC<RadarInnerProps> = ({
           </button>
 
           {!demoMode && generatedAt && (
-            <span style={{ fontSize: 11, color: 'var(--br-text-faint)' }}>
+            <span
+              style={{ fontSize: 11, color: 'var(--br-text-faint)' }}
+              title={t.generatedAtTooltip}
+            >
               {formatClockTime(generatedAt)}
             </span>
           )}

@@ -19,7 +19,9 @@ export type FreshnessLevel = 'hot' | 'recent' | 'aging' | 'stale';
 
 export type DepthMode = 'auto' | 'milestones' | 'all';
 
-export type Locale = 'en' | 'ru';
+export const SUPPORTED_LOCALES = ['en', 'ru', 'zh', 'ko', 'ja', 'fr', 'es', 'de', 'pt'] as const;
+
+export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 export type RadarErrorCode = 'bd_not_found' | 'no_repos' | 'db_error' | 'unknown';
 

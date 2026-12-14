@@ -86,12 +86,12 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* Bird's-eye KPIs */}
       <div className="br-kpi-grid">
-        <div className="br-kpi">
+        <div className="br-kpi" title={t.kpiOpenEpicsTooltip}>
           <span className="br-kpi-label">{t.kpiOpenEpics}</span>
           <span className="br-kpi-value">{kpis.totalOpenEpics}</span>
           <span className="br-kpi-sub">{t.kpiWithActivity(kpis.activeEpics)}</span>
         </div>
-        <div className="br-kpi">
+        <div className="br-kpi" title={t.kpiLiveInProgressTooltip}>
           <span className="br-kpi-label">{t.kpiLiveInProgress}</span>
           <span className="br-kpi-value" style={{ color: 'var(--br-progress)' }}>
             {kpis.liveInProgress7d}
@@ -100,21 +100,21 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             {t.kpiLiveSub(kpis.liveInProgress24h, kpis.staleInProgress)}
           </span>
         </div>
-        <div className="br-kpi">
+        <div className="br-kpi" title={t.kpiVelocity7dTooltip}>
           <span className="br-kpi-label">{t.kpiVelocity7d}</span>
           <span className="br-kpi-value" style={{ color: 'var(--br-closed)' }}>
             +{kpis.closedLast7d} ✓
           </span>
           <span className="br-kpi-sub">{t.kpiClosed24h(kpis.closedLast24h)}</span>
         </div>
-        <div className="br-kpi">
+        <div className="br-kpi" title={t.kpiReadyToStartTooltip}>
           <span className="br-kpi-label">{t.kpiReadyToStart}</span>
           <span className="br-kpi-value" style={{ color: 'var(--br-ready)' }}>
             {kpis.totalReady}
           </span>
           <span className="br-kpi-sub">{t.kpiBlockedSub(kpis.totalBlocked)}</span>
         </div>
-        <div className="br-kpi">
+        <div className="br-kpi" title={t.kpiOverallProgressTooltip}>
           <span className="br-kpi-label">{t.kpiOverallProgress}</span>
           <span className="br-kpi-value" style={{ color: 'var(--br-closed)' }}>
             {overallPct}%
@@ -141,6 +141,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                     type="button"
                     className={`br-seg-btn ${onlyLiveStreams ? 'active' : ''}`}
                     onClick={() => setOnlyLiveStreams(true)}
+                    title={t.streamsLiveTooltip}
                   >
                     {t.streamsLiveBtn(liveStreamsCount)}
                   </button>
@@ -148,6 +149,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                     type="button"
                     className={`br-seg-btn ${!onlyLiveStreams ? 'active' : ''}`}
                     onClick={() => setOnlyLiveStreams(false)}
+                    title={t.streamsAllTooltip}
                   >
                     {t.streamsAllBtn(activeStreams.length)}
                   </button>
@@ -178,7 +180,11 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                     isStaleInProgress={stream.isStale}
                   />
                   {stream.hasOpenBlockers && (
-                    <span className="br-pill br-pill-warn" style={{ padding: '0 4px' }}>
+                    <span
+                      className="br-pill br-pill-warn"
+                      style={{ padding: '0 4px' }}
+                      title={t.blockerTagTooltip}
+                    >
                       {t.blockerTag}
                     </span>
                   )}
@@ -204,6 +210,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             type="button"
             className={`br-seg-btn ${filterMode === 'live_only' ? 'active' : ''}`}
             onClick={() => handleFilterChange('live_only')}
+            title={t.filterLiveOnlyTooltip}
           >
             {t.filterLiveOnly}
           </button>
@@ -211,6 +218,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             type="button"
             className={`br-seg-btn ${filterMode === 'all_open' ? 'active' : ''}`}
             onClick={() => handleFilterChange('all_open')}
+            title={t.filterAllOpenTooltip}
           >
             {t.filterAllOpen}
           </button>
@@ -218,6 +226,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             type="button"
             className={`br-seg-btn ${filterMode === 'active_only' ? 'active' : ''}`}
             onClick={() => handleFilterChange('active_only')}
+            title={t.filterWithStaleTooltip}
           >
             {t.filterWithStale}
           </button>
@@ -225,6 +234,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
             type="button"
             className={`br-seg-btn ${filterMode === 'with_closed' ? 'active' : ''}`}
             onClick={() => handleFilterChange('with_closed')}
+            title={t.filterWithClosedTooltip}
           >
             {t.filterWithClosed}
           </button>
@@ -327,22 +337,36 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                 {epic.closedLast7d > 0 && (
-                  <span className="br-pill br-pill-velocity" title={t.closed24hTooltip(epic.closedLast24h)}>
+                  <span
+                    className="br-pill br-pill-velocity"
+                    title={t.closed7dTooltip(epic.closedLast7d, epic.closedLast24h)}
+                  >
                     {t.closed7dPill(epic.closedLast7d)}
                   </span>
                 )}
                 {epic.liveInProgress7d > 0 && (
-                  <span className="br-pill br-pill-accent">
+                  <span
+                    className="br-pill br-pill-accent"
+                    title={t.liveCountTooltip(epic.liveInProgress7d)}
+                  >
                     {t.liveCountPill(epic.liveInProgress7d)}
                   </span>
                 )}
                 {epic.staleInProgress > 0 && (
-                  <span className="br-pill br-pill-stale">
+                  <span
+                    className="br-pill br-pill-stale"
+                    title={t.staleCountTooltip(epic.staleInProgress)}
+                  >
                     {t.staleCountPill(epic.staleInProgress)}
                   </span>
                 )}
                 {epic.readyParallelCount > 0 && (
-                  <span className="br-pill">{t.readyCountPill(epic.readyParallelCount)}</span>
+                  <span
+                    className="br-pill"
+                    title={t.readyCountTooltip(epic.readyParallelCount)}
+                  >
+                    {t.readyCountPill(epic.readyParallelCount)}
+                  </span>
                 )}
                 {epic.maxWaveWidth >= 2 && (
                   <span className="br-pill" title={t.maxWaveTitle}>
@@ -423,7 +447,9 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
                 <span>
                   {epic.assignees.length > 0 ? epic.assignees.slice(0, 3).join(', ') : t.unassigned}
                 </span>
-                <span>{t.updatedPrefix(formatShortTime(epic.lastActivityAt))}</span>
+                <span title={t.updatedDateTooltip}>
+                  {t.updatedPrefix(formatShortTime(epic.lastActivityAt))}
+                </span>
               </div>
             </div>
           ))}

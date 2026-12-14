@@ -18662,6 +18662,14 @@ function buildEpicRadar(issues, epicId, options = {}) {
 // src/server/state.ts
 import fs2 from "node:fs/promises";
 import path2 from "node:path";
+
+// src/server/types.ts
+var SUPPORTED_LOCALES = ["en", "ru", "zh", "ko", "ja", "fr", "es", "de", "pt"];
+
+// src/server/state.ts
+function isSupportedLocale(val) {
+  return typeof val === "string" && SUPPORTED_LOCALES.includes(val);
+}
 var DEFAULT_STATE = {
   lastRepo: null,
   lastEpicByRepo: {},
@@ -18715,7 +18723,7 @@ var StateStore = class {
         prefs: {
           ...DEFAULT_STATE.prefs,
           ...parsed.prefs && typeof parsed.prefs === "object" ? parsed.prefs : {},
-          locale: parsed.prefs?.locale === "en" || parsed.prefs?.locale === "ru" ? parsed.prefs.locale : void 0
+          locale: isSupportedLocale(parsed.prefs?.locale) ? parsed.prefs.locale : void 0
         }
       };
     } catch {
@@ -18746,6 +18754,9 @@ var StateStore = class {
 };
 
 // src/server/index.ts
+function isSupportedLocale2(val) {
+  return typeof val === "string" && SUPPORTED_LOCALES.includes(val);
+}
 function classifyError(err) {
   if (isBdNotFoundError(err)) return "bd_not_found";
   return "db_error";
@@ -19067,7 +19078,7 @@ var APP_ONLY_TOOLS = [
             depthMode: { type: "string", enum: ["auto", "milestones", "all"] },
             autoRefresh: { type: "boolean" },
             showSoftEdges: { type: "boolean" },
-            locale: { type: "string", enum: ["en", "ru"] }
+            locale: { type: "string", enum: [...SUPPORTED_LOCALES] }
           },
           additionalProperties: false
         }
@@ -19527,7 +19538,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       const patchPrefs = args.prefs && typeof args.prefs === "object" ? args.prefs : {};
       const nextPrefs = { ...cur.prefs, ...patchPrefs };
-      if (patchPrefs.locale !== void 0 && patchPrefs.locale !== "en" && patchPrefs.locale !== "ru") {
+      if (patchPrefs.locale !== void 0 && !isSupportedLocale2(patchPrefs.locale)) {
         nextPrefs.locale = cur.prefs.locale;
       }
       return {

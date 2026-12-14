@@ -1,6 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { RadarPrefs, RepoSummary } from './types.js';
+import type { Locale, RadarPrefs, RepoSummary } from './types.js';
+import { SUPPORTED_LOCALES } from './types.js';
+
+function isSupportedLocale(val: unknown): val is Locale {
+  return typeof val === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(val);
+}
 
 export interface PersistedState {
   lastRepo: string | null;
@@ -72,10 +77,7 @@ export class StateStore {
         prefs: {
           ...DEFAULT_STATE.prefs,
           ...(parsed.prefs && typeof parsed.prefs === 'object' ? parsed.prefs : {}),
-          locale:
-            parsed.prefs?.locale === 'en' || parsed.prefs?.locale === 'ru'
-              ? parsed.prefs.locale
-              : undefined,
+          locale: isSupportedLocale(parsed.prefs?.locale) ? parsed.prefs.locale : undefined,
         },
       };
     } catch {

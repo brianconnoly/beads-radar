@@ -1,3 +1,4 @@
+export { SUPPORTED_LOCALES } from '../server/types.js';
 export type {
   ActiveChain,
   BdComment,

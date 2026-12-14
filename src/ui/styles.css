@@ -128,6 +128,10 @@ body,
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
+.br-lang-select {
+  max-width: 118px;
+}
+
 .br-select:focus,
 .br-input:focus {
   border-color: var(--br-accent);
@@ -195,6 +199,10 @@ body,
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
+.br-epic-header .br-pill[title] {
+  cursor: help;
+}
+
 /* Main content */
 .br-main {
   flex: 1;
@@ -238,6 +246,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  cursor: help;
 }
 
 .br-kpi-label {
@@ -683,11 +692,15 @@ body,
   color: var(--br-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  pointer-events: auto;
+  cursor: help;
 }
 
 .br-wave-sub {
   font-size: 10px;
   color: var(--br-text-faint);
+  pointer-events: auto;
+  cursor: help;
 }
 
 .br-dag-node {

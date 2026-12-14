@@ -910,7 +910,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
           >
             <div className="br-dag-node-top">
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
-                <span title={node.isStaleInProgress ? t.staleInProgressTitle : node.effectiveStatus}>
+                <span title={t.statusTooltip(node.effectiveStatus, node.isStaleInProgress)}>
                   {node.effectiveStatus === 'in_progress' ? (
                     <span className={node.isStaleInProgress ? 'br-stale-dot' : 'br-pulse-dot'} />
                   ) : (
@@ -1000,12 +1000,20 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               <div className="br-dag-node-foot">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 3 }}>
                   {node.isFork && (
-                    <span className="br-pill br-pill-accent" style={{ fontSize: 10, padding: '1px 5px' }}>
+                    <span
+                      className="br-pill br-pill-accent"
+                      style={{ fontSize: 10, padding: '1px 5px' }}
+                      title={t.nodeForkTooltip}
+                    >
                       ⑂ Fork
                     </span>
                   )}
                   {node.isSyncGate && (
-                    <span className="br-pill br-pill-accent" style={{ fontSize: 10, padding: '1px 5px' }}>
+                    <span
+                      className="br-pill br-pill-accent"
+                      style={{ fontSize: 10, padding: '1px 5px' }}
+                      title={t.nodeSyncGateTooltip(node.syncReadyInputs, node.syncTotalInputs)}
+                    >
                       ⑃ {node.syncReadyInputs}/{node.syncTotalInputs}
                     </span>
                   )}
@@ -1019,12 +1027,17 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                         color: 'var(--br-ready)',
                         borderColor: 'transparent',
                       }}
+                      title={t.nodeCritPathTooltip}
                     >
                       {t.critBadge}
                     </span>
                   )}
                   {node.effectiveStatus === 'in_progress' && node.hasOpenBlockers && (
-                    <span className="br-pill br-pill-warn" style={{ fontSize: 10, padding: '1px 5px' }}>
+                    <span
+                      className="br-pill br-pill-warn"
+                      style={{ fontSize: 10, padding: '1px 5px' }}
+                      title={t.blockerTagTooltip}
+                    >
                       {t.blockerTag}
                     </span>
                   )}
@@ -1044,7 +1057,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                     type="button"
                     className="br-btn"
                     style={{ fontSize: 10, padding: '1px 6px' }}
-                    title={t.drillIntoTitle}
+                    title={sub ? t.drillIntoDetailedTitle(sub.closed, sub.total) : t.drillIntoTitle}
                     onClick={(e) => {
                       e.stopPropagation();
                       onDrillInto(node.id);
@@ -1073,6 +1086,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               type="button"
               className={`br-seg-btn ${filter === 'all' ? 'active' : ''}`}
               onClick={() => setFilter('all')}
+              title={t.dagFilterAllTooltip}
             >
               {t.dagFilterAll(epicView.nodes.length)}
             </button>
@@ -1080,6 +1094,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               type="button"
               className={`br-seg-btn ${filter === 'live' ? 'active' : ''}`}
               onClick={() => setFilter('live')}
+              title={t.dagFilterLiveTooltip}
             >
               {t.dagFilterLive(countsByFilter.live)}
             </button>
@@ -1087,6 +1102,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               type="button"
               className={`br-seg-btn ${filter === 'active_chains' ? 'active' : ''}`}
               onClick={() => setFilter('active_chains')}
+              title={t.dagFilterChainsTooltip}
             >
               {t.dagFilterChains}
             </button>
@@ -1094,6 +1110,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               type="button"
               className={`br-seg-btn ${filter === 'open_only' ? 'active' : ''}`}
               onClick={() => setFilter('open_only')}
+              title={t.dagFilterOpenTooltip}
             >
               {t.dagFilterOpen}
             </button>
@@ -1101,6 +1118,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               type="button"
               className={`br-seg-btn ${filter === 'critical' ? 'active' : ''}`}
               onClick={() => setFilter('critical')}
+              title={t.dagFilterCritTooltip}
             >
               {t.dagFilterCrit(epicView.parallelism.criticalPathLength)}
             </button>
@@ -1109,6 +1127,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                 type="button"
                 className={`br-seg-btn ${filter === 'stale' ? 'active' : ''}`}
                 onClick={() => setFilter('stale')}
+                title={t.dagFilterStaleTooltip}
               >
                 {t.dagFilterStale(countsByFilter.stale)}
               </button>
@@ -1121,6 +1140,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                 type="button"
                 className={`br-seg-btn ${epicView.depthModeEffective === 'milestones' ? 'active' : ''}`}
                 onClick={() => onChangeDepthMode('milestones')}
+                title={t.depthMilestonesTooltip}
               >
                 {t.depthMilestones}
               </button>
@@ -1128,6 +1148,7 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                 type="button"
                 className={`br-seg-btn ${epicView.depthModeEffective === 'all' ? 'active' : ''}`}
                 onClick={() => onChangeDepthMode('all')}
+                title={t.depthAllTooltip}
               >
                 {t.depthAll(epicView.totalDescendants)}
               </button>
@@ -1228,16 +1249,31 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
             🗺
           </button>
 
-          <button type="button" className="br-btn" onClick={() => zoomAtPoint(1 / 1.15)}>
+          <button
+            type="button"
+            className="br-btn"
+            onClick={() => zoomAtPoint(1 / 1.15)}
+            title={t.zoomOutTitle}
+          >
             −
           </button>
-          <span ref={zoomLabelRef} className="br-mono" style={{ minWidth: 40, textAlign: 'center' }}>
+          <span
+            ref={zoomLabelRef}
+            className="br-mono"
+            style={{ minWidth: 40, textAlign: 'center' }}
+            title={t.zoomLevelTitle}
+          >
             {Math.round(transformRef.current.zoom * 100)}%
           </span>
-          <button type="button" className="br-btn" onClick={() => zoomAtPoint(1.15)}>
+          <button
+            type="button"
+            className="br-btn"
+            onClick={() => zoomAtPoint(1.15)}
+            title={t.zoomInTitle}
+          >
             +
           </button>
-          <button type="button" className="br-btn" onClick={fitToView}>
+          <button type="button" className="br-btn" onClick={fitToView} title={t.fitBtnTitle}>
             {t.fitBtn}
           </button>
         </div>
@@ -1262,7 +1298,13 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
               <span className="br-mono" style={{ fontWeight: 700 }}>
                 {pinnedNode.id}
               </span>
-              <span style={{ color: 'var(--br-text-muted)' }}>
+              <span
+                style={{ color: 'var(--br-text-muted)' }}
+                title={t.chainFocusSummaryTooltip(
+                  pinnedChainInfo.upstreamCount,
+                  pinnedChainInfo.downstreamCount,
+                )}
+              >
                 {t.chainFocusSummary(pinnedChainInfo.upstreamCount, pinnedChainInfo.downstreamCount)}
               </span>
               <button
@@ -1318,10 +1360,25 @@ export const DagCanvas: React.FC<DagCanvasProps> = ({
                     }}
                   />
                   <div className="br-wave-header" style={{ left: col.x - 4, width: nodeW + 8 }}>
-                    <div className="br-wave-title">
+                    <div
+                      className="br-wave-title"
+                      title={t.waveHeaderTooltip(col.origWave + 1, Boolean(summary?.hasSyncGate))}
+                    >
                       {t.waveTitle(col.origWave + 1, Boolean(summary?.hasSyncGate))}
                     </div>
-                    <div className="br-wave-sub">
+                    <div
+                      className="br-wave-sub"
+                      title={
+                        summary
+                          ? t.waveSummaryTooltip(
+                              summary.total,
+                              summary.inProgress,
+                              summary.ready,
+                              summary.closed,
+                            )
+                          : undefined
+                      }
+                    >
                       {summary
                         ? t.waveSummary(summary.total, summary.inProgress, summary.ready, summary.closed)
                         : ''}

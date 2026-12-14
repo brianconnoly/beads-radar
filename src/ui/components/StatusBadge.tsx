@@ -24,7 +24,10 @@ export const StatusBadge: React.FC<{
   const icon = statusIcon(status);
   const label = statusLabel(status, isEpic);
   return (
-    <span className={`br-badge br-status-${status} ${stale ? 'is-stale' : ''}`}>
+    <span
+      className={`br-badge br-status-${status} ${stale ? 'is-stale' : ''}`}
+      title={t.statusTooltip(status, stale, isEpic)}
+    >
       {status === 'in_progress' ? (
         <span className={stale ? 'br-stale-dot' : 'br-pulse-dot'} />
       ) : (
@@ -72,9 +75,14 @@ export const FreshnessBadge: React.FC<{
 };
 
 export const PriorityPill: React.FC<{ priority: number }> = ({ priority }) => {
+  const { t } = useI18n();
   const p = Number.isFinite(priority) ? priority : 2;
   const cls = p === 0 ? 'br-prio br-prio-0' : p === 1 ? 'br-prio br-prio-1' : 'br-prio';
-  return <span className={cls}>P{p}</span>;
+  return (
+    <span className={cls} title={t.priorityTooltip(p)}>
+      P{p}
+    </span>
+  );
 };
 
 export const ProgressBar: React.FC<{ counts: StatusCounts; showLegend?: boolean }> = ({
@@ -106,13 +114,21 @@ export const ProgressBar: React.FC<{ counts: StatusCounts; showLegend?: boolean 
       </div>
       {showLegend && (
         <div className="br-prog-legend">
-          <span>
+          <span title={t.progressPctTooltip(counts.completionPct, counts.closed, counts.total)}>
             <strong>{counts.completionPct}%</strong> ({counts.closed}/{counts.total})
           </span>
-          <span>
-            {counts.inProgress > 0 && `◐ ${counts.inProgress} · `}
-            {counts.ready > 0 && `○ ${counts.ready} · `}
-            {counts.blocked > 0 && `● ${counts.blocked}`}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            {counts.inProgress > 0 && (
+              <span title={t.legendInProgressTooltip(counts.inProgress)}>
+                ◐ {counts.inProgress}
+              </span>
+            )}
+            {counts.ready > 0 && (
+              <span title={t.legendReadyTooltip(counts.ready)}>○ {counts.ready}</span>
+            )}
+            {counts.blocked > 0 && (
+              <span title={t.legendBlockedTooltip(counts.blocked)}>● {counts.blocked}</span>
+            )}
           </span>
         </div>
       )}
@@ -134,7 +150,11 @@ export const MiniWaveSparkline: React.FC<{ waves: MiniWaveSummary[] }> = ({ wave
         for (let i = 0; i < Math.min(w.blocked, 4); i++) pips.push('var(--br-blocked)');
         const displayPips = pips.slice(0, 4);
         return (
-          <div key={w.wave} className="br-mini-wave-col">
+          <div
+            key={w.wave}
+            className="br-mini-wave-col"
+            title={t.miniWaveColTooltip(w.wave + 1, w.closed, w.inProgress, w.ready, w.blocked)}
+          >
             {displayPips.map((color, idx) => (
               <div key={idx} className="br-mini-wave-pip" style={{ background: color }} />
             ))}
