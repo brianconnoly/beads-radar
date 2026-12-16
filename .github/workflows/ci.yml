@@ -88,3 +88,54 @@ jobs:
               console.log("Smoke test OK on", process.platform, process.version);
             });
           '
+
+      - name: Standalone --web HTTP smoke test
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const os = require("node:os");
+            const path = require("node:path");
+            const assert = require("node:assert/strict");
+            const { spawn } = require("node:child_process");
+
+            const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "br-ci-web-"));
+            const child = spawn(process.execPath, ["dist/server.mjs", "--web", "--no-open", "--port", "0", "--data-dir", dataDir], {
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+
+            let stderr = "";
+            let done = false;
+            const cleanup = (err) => {
+              if (done) return;
+              done = true;
+              child.kill("SIGTERM");
+              fs.rmSync(dataDir, { recursive: true, force: true });
+              if (err) {
+                console.error(err, stderr);
+                process.exit(1);
+              }
+            };
+
+            const timeout = setTimeout(() => cleanup(new Error("Timed out waiting for web UI")), 10000);
+            child.stderr.on("data", async (chunk) => {
+              stderr += chunk.toString();
+              const m = stderr.match(/http:\/\/127\.0\.0\.1:\d+/);
+              if (!m) return;
+              try {
+                const base = m[0];
+                const h = await fetch(base + "/api/health");
+                assert.equal(h.status, 200);
+                const page = await fetch(base + "/");
+                assert.equal(page.status, 200);
+                const html = await page.text();
+                assert.ok(html.includes("__BEADS_RADAR_WEB__"), "missing bootstrap marker");
+                clearTimeout(timeout);
+                console.log("Web UI smoke test OK:", base);
+                cleanup();
+              } catch (err) {
+                clearTimeout(timeout);
+                cleanup(err);
+              }
+            });
+          '

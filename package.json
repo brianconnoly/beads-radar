@@ -9,14 +9,48 @@
     "type": "git",
     "url": "https://github.com/brianconnoly/beads-radar.git"
   },
-  "private": true,
+  "mcpName": "io.github.brianconnoly/beads-radar",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "beads",
+    "bd",
+    "mcp",
+    "mcp-app",
+    "dag",
+    "antigravity",
+    "codex",
+    "claude",
+    "issue-tracker",
+    "visualization"
+  ],
+  "bin": {
+    "beads-radar": "dist/server.mjs"
+  },
+  "files": [
+    "dist",
+    "assets",
+    "skills",
+    "plugin.json",
+    "mcp_config.json",
+    ".codex-plugin",
+    ".agents",
+    "server.json",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
   "scripts": {
     "build:ui": "vite build",
-    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"import { createRequire as __brCreateRequire } from 'node:module'; const require = __brCreateRequire(import.meta.url);\" --outfile=dist/server.mjs",
+    "build:server": "esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"#!/usr/bin/env node\nimport { createRequire as __brCreateRequire } from 'node:module'; const require = __brCreateRequire(import.meta.url);\" --outfile=dist/server.mjs && node scripts/postbuild.mjs",
     "build": "npm run build:ui && npm run build:server",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/run-tests.mjs",
+    "package": "node scripts/package-release.mjs",
     "check": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {

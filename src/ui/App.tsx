@@ -29,6 +29,49 @@ import type {
   RepoSummary,
 } from './types.js';
 
+interface StandaloneWebConfig {
+  initialRepo?: string | null;
+}
+
+function getStandaloneWebConfig(): StandaloneWebConfig | null {
+  if (typeof window === 'undefined') return null;
+  const cfg = (window as unknown as { __BEADS_RADAR_WEB__?: StandaloneWebConfig }).__BEADS_RADAR_WEB__;
+  return cfg && typeof cfg === 'object' ? cfg : null;
+}
+
+interface WebLaunchParams {
+  demo: boolean;
+  lang?: Locale;
+  theme?: 'light' | 'dark';
+  view?: 'cards' | 'treemap' | 'table';
+  epic?: string;
+}
+
+function parseWebLaunchParams(): WebLaunchParams {
+  if (typeof window === 'undefined') return { demo: false };
+  const params = new URLSearchParams(window.location.search);
+  const langParam = params.get('lang');
+  const supported =
+    langParam && LOCALE_OPTIONS.some((o) => o.code === langParam)
+      ? (langParam as Locale)
+      : undefined;
+  const themeParam = params.get('theme');
+  const theme = themeParam === 'dark' || themeParam === 'light' ? themeParam : undefined;
+  const viewParam = params.get('view');
+  const view =
+    viewParam === 'cards' || viewParam === 'treemap' || viewParam === 'table'
+      ? viewParam
+      : undefined;
+  const epicParam = params.get('epic')?.trim() || undefined;
+  return {
+    demo: params.get('demo') === '1',
+    lang: supported,
+    theme,
+    view,
+    epic: epicParam,
+  };
+}
+
 function applyThemeContext(ctx: {
   theme?: 'light' | 'dark';
   styles?: { variables?: Parameters<typeof applyHostStyleVariables>[0] };
@@ -95,6 +138,7 @@ interface RadarInnerProps {
   canMessage: boolean;
   canUpdateContext: boolean;
   canOpenLinks: boolean;
+  initialViewMode?: 'cards' | 'treemap' | 'table';
   showAddRepo: boolean;
   setShowAddRepo: React.Dispatch<React.SetStateAction<boolean>>;
   addRepoPath: string;
@@ -150,6 +194,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
   canMessage,
   canUpdateContext,
   canOpenLinks,
+  initialViewMode,
   showAddRepo,
   setShowAddRepo,
   addRepoPath,
@@ -417,6 +462,7 @@ const RadarShell: React.FC<RadarInnerProps> = ({
             portfolio={portfolio}
             includeClosed={Boolean(prefs.includeClosed)}
             canMessage={!demoMode && canMessage}
+            initialViewMode={initialViewMode}
             onToggleIncludeClosed={(next) => {
               if (demoMode) {
                 setPrefsLocalIncludeClosed(next);
@@ -492,6 +538,10 @@ const RadarShell: React.FC<RadarInnerProps> = ({
 };
 
 export const AppRoot: React.FC = () => {
+  const webConfigRef = useRef<StandaloneWebConfig | null>(getStandaloneWebConfig());
+  const webParamsRef = useRef<WebLaunchParams>(parseWebLaunchParams());
+  const isStandaloneWeb = webConfigRef.current !== null;
+
   const appRef = useRef<App | null>(null);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -504,7 +554,9 @@ export const AppRoot: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<RadarErrorCode | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
-  const [hostLocale, setHostLocale] = useState<string | undefined>(undefined);
+  const [hostLocale, setHostLocale] = useState<string | undefined>(() =>
+    webParamsRef.current.lang ?? (typeof navigator !== 'undefined' ? navigator.language : undefined),
+  );
 
   const [mode, setMode] = useState<'portfolio' | 'epic'>('portfolio');
   const [epicSubTab, setEpicSubTab] = useState<'dag' | 'chains'>('dag');
@@ -512,12 +564,13 @@ export const AppRoot: React.FC = () => {
   const [activeRepo, setActiveRepo] = useState<string | null>(null);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
   const [epicView, setEpicView] = useState<EpicRadarView | null>(null);
-  const [prefs, setPrefs] = useState<RadarPrefs>({
+  const [prefs, setPrefs] = useState<RadarPrefs>(() => ({
     includeClosed: false,
     depthMode: 'auto',
     autoRefresh: false,
     showSoftEdges: false,
-  });
+    ...(webParamsRef.current.lang ? { locale: webParamsRef.current.lang } : {}),
+  }));
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
 
   const [canMessage, setCanMessage] = useState(false);
@@ -533,7 +586,7 @@ export const AppRoot: React.FC = () => {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  const userSelectedLocaleRef = useRef<Locale | null>(null);
+  const userSelectedLocaleRef = useRef<Locale | null>(webParamsRef.current.lang ?? null);
   const currentEpicIdRef = useRef<string | null>(null);
   currentEpicIdRef.current = mode === 'epic' ? (epicView?.epic.id ?? null) : null;
   const effectiveLocale = prefs.locale ?? detectLocale(hostLocale);
@@ -549,22 +602,51 @@ export const AppRoot: React.FC = () => {
     });
   }, []);
 
-  const callTool = useCallback(async <T,>(name: string, args: Record<string, unknown>): Promise<T> => {
-    const app = appRef.current;
-    if (!app) throw new Error('MCP App bridge is not ready');
-    const result = await app.callServerTool({ name, arguments: args });
-    if (result.isError) {
-      const structured = result.structuredContent as
-        | { error?: string; errorCode?: RadarErrorCode; environment?: EnvironmentInfo }
-        | undefined;
-      const msg =
-        structured?.error ??
-        result.content?.find((c) => c.type === 'text')?.text ??
-        `Tool ${name} failed`;
-      throw new ToolError(msg, structured?.errorCode, structured?.environment);
-    }
-    return (result.structuredContent ?? {}) as T;
-  }, []);
+  const callTool = useCallback(
+    async <T,>(name: string, args: Record<string, unknown>): Promise<T> => {
+      if (isStandaloneWeb) {
+        const resp = await fetch('/api/tool', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, arguments: args }),
+        });
+        const result = (await resp.json().catch(() => ({}))) as {
+          content?: Array<{ type: string; text?: string }>;
+          structuredContent?: unknown;
+          isError?: boolean;
+          error?: string;
+        };
+        if (!resp.ok || result.isError) {
+          const structured = result.structuredContent as
+            | { error?: string; errorCode?: RadarErrorCode; environment?: EnvironmentInfo }
+            | undefined;
+          const msg =
+            structured?.error ??
+            result.error ??
+            result.content?.find((c) => c.type === 'text')?.text ??
+            `Tool ${name} failed (${resp.status})`;
+          throw new ToolError(msg, structured?.errorCode, structured?.environment);
+        }
+        return (result.structuredContent ?? {}) as T;
+      }
+
+      const app = appRef.current;
+      if (!app) throw new Error('MCP App bridge is not ready');
+      const result = await app.callServerTool({ name, arguments: args });
+      if (result.isError) {
+        const structured = result.structuredContent as
+          | { error?: string; errorCode?: RadarErrorCode; environment?: EnvironmentInfo }
+          | undefined;
+        const msg =
+          structured?.error ??
+          result.content?.find((c) => c.type === 'text')?.text ??
+          `Tool ${name} failed`;
+        throw new ToolError(msg, structured?.errorCode, structured?.environment);
+      }
+      return (result.structuredContent ?? {}) as T;
+    },
+    [isStandaloneWeb],
+  );
 
   const silentRefresh = useCallback(
     async (
@@ -724,7 +806,7 @@ export const AppRoot: React.FC = () => {
 
   const handleCheckEnvironment = useCallback(
     async (forceScan = true) => {
-      if (!appRef.current) return;
+      if (!isStandaloneWeb && !appRef.current) return;
       setCheckingEnv(true);
       try {
         const res = await callTool<{
@@ -870,6 +952,70 @@ export const AppRoot: React.FC = () => {
   applyPayloadRef.current = applyPayload;
 
   useEffect(() => {
+    if (isStandaloneWeb) {
+      const launch = webParamsRef.current;
+      const media =
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+          ? window.matchMedia('(prefers-color-scheme: dark)')
+          : null;
+      const resolvedTheme = launch.theme ?? (media?.matches ? 'dark' : 'light');
+      applyDocumentTheme(resolvedTheme);
+
+      const handleMediaChange = (e: MediaQueryListEvent) => {
+        if (!launch.theme) {
+          applyDocumentTheme(e.matches ? 'dark' : 'light');
+        }
+      };
+      media?.addEventListener('change', handleMediaChange);
+
+      setConnected(true);
+      setCanMessage(false);
+      setCanUpdateContext(false);
+      setCanOpenLinks(true);
+
+      let disposed = false;
+      if (launch.demo) {
+        const initLocale = launch.lang ?? detectLocale(navigator.language);
+        setDemoMode(true);
+        setLoading(false);
+        setPortfolio(getDemoPortfolio(initLocale, false));
+        if (launch.epic) {
+          try {
+            setEpicView(getDemoEpicView(initLocale, launch.epic, 'auto'));
+            setMode('epic');
+          } catch {
+            // fallback to portfolio if unknown demo epic
+          }
+        }
+      } else {
+        const initArgs: Record<string, unknown> = {};
+        if (webConfigRef.current?.initialRepo) {
+          initArgs.workspaceRoot = webConfigRef.current.initialRepo;
+        }
+        if (launch.epic) {
+          initArgs.epicId = launch.epic;
+        }
+        callTool<RadarPayload>('open_beads_radar', initArgs)
+          .then((payload) => {
+            if (!disposed) {
+              applyPayloadRef.current(payload);
+            }
+          })
+          .catch((err) => {
+            if (!disposed) {
+              setLoading(false);
+              setError(err instanceof Error ? err.message : String(err));
+              setErrorCode(inferErrorCode(err));
+            }
+          });
+      }
+
+      return () => {
+        disposed = true;
+        media?.removeEventListener('change', handleMediaChange);
+      };
+    }
+
     const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {}, { autoResize: false });
     appRef.current = app;
 
@@ -933,7 +1079,7 @@ export const AppRoot: React.FC = () => {
       disposed = true;
       cleanupAutoResize?.();
     };
-  }, []);
+  }, [isStandaloneWeb, callTool]);
 
   const handleRefresh = useCallback(async () => {
     if (demoMode) return;
@@ -1092,6 +1238,10 @@ export const AppRoot: React.FC = () => {
   };
 
   const handleOpenLink = async (url: string) => {
+    if (isStandaloneWeb) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
     const app = appRef.current;
     if (!app || !canOpenLinks) return;
     await app.openLink({ url });
@@ -1099,7 +1249,7 @@ export const AppRoot: React.FC = () => {
 
   const handleOpenHelp = () => {
     setShowHelp(true);
-    if (!environment && connected && appRef.current) {
+    if (!environment && connected && (isStandaloneWeb || appRef.current)) {
       void callTool<{ environment: EnvironmentInfo; repos: RepoSummary[] }>(
         'app_check_environment',
         { forceScan: false },
@@ -1144,6 +1294,7 @@ export const AppRoot: React.FC = () => {
         canMessage={canMessage}
         canUpdateContext={canUpdateContext}
         canOpenLinks={canOpenLinks}
+        initialViewMode={webParamsRef.current.view}
         showAddRepo={showAddRepo}
         setShowAddRepo={setShowAddRepo}
         addRepoPath={addRepoPath}

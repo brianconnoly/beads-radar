@@ -25,6 +25,7 @@ interface PortfolioViewProps {
   portfolio: PortfolioSummary;
   includeClosed: boolean;
   canMessage?: boolean;
+  initialViewMode?: 'cards' | 'treemap' | 'table';
   onToggleIncludeClosed: (next: boolean) => void;
   onOpenEpic: (epicId: string, focusIssueId?: string) => void;
   onOpenIssue: (issueId: string) => void;
@@ -51,6 +52,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   portfolio,
   includeClosed,
   canMessage,
+  initialViewMode,
   onToggleIncludeClosed,
   onOpenEpic,
   onOpenIssue,
@@ -63,7 +65,7 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({
   );
   const [prioFilter, setPrioFilter] = useState<string>('all');
   const [sectionView, setSectionView] = useState<SectionView>('all');
-  const [viewMode, setViewMode] = useState<PortfolioViewMode>('cards');
+  const [viewMode, setViewMode] = useState<PortfolioViewMode>(initialViewMode ?? 'cards');
   const [hierarchyMode, setHierarchyMode] = useState<HierarchyMode>('tree');
   const [almostDoneOnly, setAlmostDoneOnly] = useState(false);
   const [blockedOnly, setBlockedOnly] = useState(false);

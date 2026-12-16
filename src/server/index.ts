@@ -29,6 +29,7 @@ import { buildEpicRadar, buildHierarchyGraph, buildPortfolio } from './graph.js'
 import { StateStore } from './state.js';
 import type { DepthMode, Locale, RadarErrorCode, RadarPayload, RadarPrefs, RepoSummary } from './types.js';
 import { SUPPORTED_LOCALES } from './types.js';
+import { openBrowserUrl, startWebServer, type ToolDispatchResult, type WebServerHandle } from './web.js';
 
 function isSupportedLocale(val: unknown): val is Locale {
   return typeof val === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(val);
@@ -46,22 +47,97 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 
-function parseCliArgs(argv: string[]): { dataDir: string } {
-  let dataDir = path.join(os.homedir(), '.gemini', 'antigravity', 'plugin-data', 'beads-radar');
+const APP_VERSION = '1.0.0';
+
+function getDefaultDataDir(): string {
+  if (process.platform === 'win32') {
+    const base = process.env.LOCALAPPDATA?.trim() || path.join(os.homedir(), '.cache');
+    return path.join(base, 'beads-radar');
+  }
+  const base = process.env.XDG_CACHE_HOME?.trim() || path.join(os.homedir(), '.cache');
+  return path.join(base, 'beads-radar');
+}
+
+interface CliOptions {
+  dataDir: string;
+  webMode: boolean;
+  webFallback: boolean;
+  port: number;
+  openBrowser: boolean;
+  repoPath: string | null;
+  showHelp: boolean;
+  showVersion: boolean;
+}
+
+function parsePortValue(raw: string | undefined): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 65535 ? n : 0;
+}
+
+function parseCliArgs(argv: string[]): CliOptions {
+  let dataDir = getDefaultDataDir();
+  let webMode = false;
+  let webFallback = false;
+  let port = 0;
+  let openBrowser = true;
+  let repoPath: string | null = null;
+  let showHelp = false;
+  let showVersion = false;
+
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === '--data-dir' || arg === '--data_dir') {
-      if (argv[i + 1]) {
-        dataDir = argv[i + 1];
-        i += 1;
-      }
+    if (arg === '--help' || arg === '-h') {
+      showHelp = true;
+    } else if (arg === '--version' || arg === '-v') {
+      showVersion = true;
+    } else if (arg === '--web' || arg === 'web' || arg === 'serve') {
+      webMode = true;
+    } else if (arg === '--web-fallback') {
+      webFallback = true;
+    } else if (arg === '--no-open') {
+      openBrowser = false;
+    } else if (arg === '--port' && argv[i + 1]) {
+      port = parsePortValue(argv[++i]);
+    } else if (arg.startsWith('--port=')) {
+      port = parsePortValue(arg.slice('--port='.length));
+    } else if ((arg === '--repo' || arg === '--workspace') && argv[i + 1]) {
+      repoPath = path.resolve(argv[++i]);
+    } else if (arg.startsWith('--repo=')) {
+      repoPath = path.resolve(arg.slice('--repo='.length));
+    } else if (arg.startsWith('--workspace=')) {
+      repoPath = path.resolve(arg.slice('--workspace='.length));
+    } else if ((arg === '--data-dir' || arg === '--data_dir') && argv[i + 1]) {
+      dataDir = argv[++i];
     } else if (arg.startsWith('--data-dir=')) {
       dataDir = arg.slice('--data-dir='.length);
     } else if (arg.startsWith('--data_dir=')) {
       dataDir = arg.slice('--data_dir='.length);
     }
   }
-  return { dataDir };
+  return { dataDir, webMode, webFallback, port, openBrowser, repoPath, showHelp, showVersion };
+}
+
+function printCliHelp(): void {
+  process.stdout.write(
+    [
+      `beads-radar v${APP_VERSION} — Visual epic portfolio & parallel dependency DAG viewer for Beads (bd)`,
+      '',
+      'Usage:',
+      '  beads-radar [options]          Start MCP stdio server (default for IDE/agent harnesses)',
+      '  beads-radar --web [options]    Start standalone local Web UI in your browser',
+      '',
+      'Options:',
+      '  --web                 Launch standalone HTTP Web UI on 127.0.0.1 and open browser',
+      '  --web-fallback        Lazily open local Web UI when MCP tools run in CLI harnesses',
+      '  --port <n>            Port for --web server (default: random ephemeral port)',
+      '  --no-open             Do not automatically open a browser window',
+      '  --repo <path>         Initial repository directory containing .beads',
+      '  --data-dir <path>     Directory for state & cache (default: ~/.cache/beads-radar)',
+      '  -h, --help            Show this help message',
+      '  -v, --version         Print version',
+      '',
+    ].join('\n'),
+  );
 }
 
 function getAppHtmlPath(): string {
@@ -141,16 +217,31 @@ function formatEpicSummaryText(repoPath: string, payload: RadarPayload): string 
   ].join('\n');
 }
 
-const { dataDir } = parseCliArgs(process.argv.slice(2));
-setCacheDir(path.join(dataDir, 'cache'));
-const stateStore = new StateStore(dataDir);
+const cli = parseCliArgs(process.argv.slice(2));
+setCacheDir(path.join(cli.dataDir, 'cache'));
+const stateStore = new StateStore(cli.dataDir);
 
 let cachedHtmlEntry: { path: string; mtimeMs: number; html: string } | null = null;
+
+async function loadAppHtml(): Promise<string> {
+  const htmlPath = getAppHtmlPath();
+  const stat = await fs.stat(htmlPath);
+  if (
+    cachedHtmlEntry &&
+    cachedHtmlEntry.path === htmlPath &&
+    cachedHtmlEntry.mtimeMs === stat.mtimeMs
+  ) {
+    return cachedHtmlEntry.html;
+  }
+  const html = await fs.readFile(htmlPath, 'utf8');
+  cachedHtmlEntry = { path: htmlPath, mtimeMs: stat.mtimeMs, html };
+  return html;
+}
 
 const server = new Server(
   {
     name: 'beads-radar',
-    version: '1.0.0',
+    version: APP_VERSION,
   },
   {
     capabilities: {
@@ -182,19 +273,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   if (request.params.uri !== APP_URI) {
     throw new Error(`Unknown resource URI: ${request.params.uri}`);
   }
-  const htmlPath = getAppHtmlPath();
-  const stat = await fs.stat(htmlPath);
-  let html: string;
-  if (
-    cachedHtmlEntry &&
-    cachedHtmlEntry.path === htmlPath &&
-    cachedHtmlEntry.mtimeMs === stat.mtimeMs
-  ) {
-    html = cachedHtmlEntry.html;
-  } else {
-    html = await fs.readFile(htmlPath, 'utf8');
-    cachedHtmlEntry = { path: htmlPath, mtimeMs: stat.mtimeMs, html };
-  }
+  const html = await loadAppHtml();
   return {
     contents: [
       {
@@ -417,7 +496,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
   };
 });
 
-async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvailable: boolean) {
+async function handleOpenRadar(
+  args: Record<string, unknown>,
+  preferEpicIfAvailable: boolean,
+): Promise<ToolDispatchResult> {
   const state = await stateStore.load();
   const requestedRoot =
     typeof args.workspaceRoot === 'string' && args.workspaceRoot.trim()
@@ -469,7 +551,7 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
       fetchedAt: number,
       isStale: boolean,
       warning?: string,
-    ) => {
+    ): Promise<ToolDispatchResult> => {
       const summary = buildRepoSummaryFromIssues(repoKey, issues);
       repos = repos.some((r) => r.path === repoKey)
         ? repos.map((r) => (r.path === repoKey ? summary : r))
@@ -745,10 +827,11 @@ async function handleOpenRadar(args: Record<string, unknown>, preferEpicIfAvaila
   }
 }
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: rawArgs } = request.params;
-  const args = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>;
+const ALLOWED_TOOL_NAMES = new Set(
+  [...MODEL_TOOLS, ...APP_ONLY_TOOLS].map((t) => t.name),
+);
 
+async function dispatchTool(name: string, args: Record<string, unknown>): Promise<ToolDispatchResult> {
   if (name === 'open_beads_radar') {
     return handleOpenRadar(args, false);
   }
@@ -967,6 +1050,58 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   }
 
   throw new Error(`Unknown tool: ${name}`);
+}
+
+let webFallbackHandle: WebServerHandle | null = null;
+let webFallbackPromise: Promise<WebServerHandle> | null = null;
+
+async function ensureWebFallbackServer(initialRepo?: string | null): Promise<WebServerHandle> {
+  if (webFallbackHandle) return webFallbackHandle;
+  if (!webFallbackPromise) {
+    webFallbackPromise = startWebServer({
+      port: cli.port,
+      initialRepo: initialRepo ?? cli.repoPath,
+      getHtml: loadAppHtml,
+      dispatchTool,
+      allowedTools: ALLOWED_TOOL_NAMES,
+    }).then((handle) => {
+      webFallbackHandle = handle;
+      return handle;
+    });
+  }
+  return webFallbackPromise;
+}
+
+server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const { name, arguments: rawArgs } = request.params;
+  const args = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as Record<string, unknown>;
+  const result = await dispatchTool(name, args);
+
+  if (cli.webFallback && (name === 'open_beads_radar' || name === 'show_epic_inline')) {
+    try {
+      const payload = result.structuredContent as RadarPayload | undefined;
+      const alreadyRunning = Boolean(webFallbackHandle);
+      const handle = await ensureWebFallbackServer(payload?.activeRepo ?? null);
+      const epicId = payload?.epicView?.epic?.id ?? payload?.requestedEpicId;
+      const url = epicId ? `${handle.url}/?epic=${encodeURIComponent(epicId)}` : handle.url;
+      if (!alreadyRunning && cli.openBrowser) {
+        openBrowserUrl(url);
+      }
+      if (result.content.length > 0 && result.content[0].type === 'text') {
+        result.content = [
+          {
+            type: 'text',
+            text: `${result.content[0].text}\nInteractive UI: ${url}`,
+          },
+          ...result.content.slice(1),
+        ];
+      }
+    } catch {
+      // non-fatal fallback error
+    }
+  }
+
+  return result;
 });
 
 async function warmUpOnBoot(): Promise<void> {
@@ -984,6 +1119,37 @@ async function warmUpOnBoot(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (cli.showHelp) {
+    printCliHelp();
+    process.exit(0);
+  }
+  if (cli.showVersion) {
+    process.stdout.write(`${APP_VERSION}\n`);
+    process.exit(0);
+  }
+
+  if (cli.webMode) {
+    const handle = await startWebServer({
+      port: cli.port,
+      initialRepo: cli.repoPath,
+      getHtml: loadAppHtml,
+      dispatchTool,
+      allowedTools: ALLOWED_TOOL_NAMES,
+    });
+    process.stderr.write(`Beads Radar web UI listening at ${handle.url}\n`);
+    if (cli.openBrowser) {
+      openBrowserUrl(handle.url);
+    }
+    void warmUpOnBoot();
+
+    const shutdown = () => {
+      void handle.close().finally(() => process.exit(0));
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    return;
+  }
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   void warmUpOnBoot();

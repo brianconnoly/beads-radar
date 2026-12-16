@@ -3,7 +3,8 @@ node_modules/
 *.log
 *.tmp
 .tmp-test/
+release/
 
 # Keep dist/ tracked so cloning directly into ~/.gemini/config/plugins/beads-radar
-# works out of the box without running `npm install`.
+# or Codex plugin marketplaces works out of the box without running `npm install`.
 !dist/

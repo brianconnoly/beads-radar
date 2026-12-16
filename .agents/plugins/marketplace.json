@@ -1,0 +1,17 @@
+{
+  "name": "beads-radar",
+  "plugins": [
+    {
+      "name": "beads-radar",
+      "source": {
+        "source": "local",
+        "path": "."
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE",
+        "products": ["CODEX"]
+      }
+    }
+  ]
+}

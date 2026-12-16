@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.brianconnoly/beads-radar",
+  "title": "Beads Radar",
+  "description": "Visual epic portfolio radar and parallel dependency DAG viewer for Beads (bd), supporting MCP Apps and standalone Web UI.",
+  "repository": {
+    "url": "https://github.com/brianconnoly/beads-radar",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "beads-radar",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

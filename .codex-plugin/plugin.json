@@ -1,0 +1,22 @@
+{
+  "schema_version": "v1",
+  "name": "beads-radar",
+  "display_name": "Beads Radar",
+  "version": "1.0.0",
+  "description": "Visual epic portfolio radar and parallel dependency DAG viewer for Beads (bd): Focus/Queue split, treemap, active stream tree, DAG waves, and 9-language UI.",
+  "author": {
+    "name": "brianconnoly",
+    "url": "https://github.com/brianconnoly"
+  },
+  "homepage": "https://github.com/brianconnoly/beads-radar",
+  "repository": "https://github.com/brianconnoly/beads-radar",
+  "license": "MIT",
+  "logo": "assets/logo.svg",
+  "skills": "./skills",
+  "extensions": {
+    "com.openai": {
+      "mcpServers": "./.codex-plugin/mcp.json",
+      "skills": "./skills"
+    }
+  }
+}
