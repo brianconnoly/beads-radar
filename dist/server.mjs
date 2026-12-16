@@ -18902,7 +18902,7 @@ async function startWebServer(opts) {
       const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
       const pathname = reqUrl.pathname;
       if (req.method === "GET" && pathname === "/api/health") {
-        sendJson(res, 200, { ok: true, version: "1.0.0", mode: "web" });
+        sendJson(res, 200, { ok: true, version: "1.1.0", mode: "web" });
         return;
       }
       if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
@@ -18991,7 +18991,7 @@ var MIME_TYPE = "text/html;profile=mcp-app";
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
 var PLUGIN_ROOT = path3.resolve(__dirname, "..");
-var APP_VERSION = "1.0.0";
+var APP_VERSION = "1.1.0";
 function getDefaultDataDir() {
   if (process.platform === "win32") {
     const base2 = process.env.LOCALAPPDATA?.trim() || path3.join(os2.homedir(), ".cache");

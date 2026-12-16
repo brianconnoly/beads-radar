@@ -10,7 +10,9 @@ const RELEASE_DIR = path.join(ROOT, 'release');
 
 async function readVersion() {
   const raw = await fs.readFile(path.join(ROOT, 'package.json'), 'utf8');
-  return JSON.parse(raw).version || '1.0.0';
+  const { version } = JSON.parse(raw);
+  if (!version) throw new Error('Missing version in package.json');
+  return version;
 }
 
 async function ensureBuilt() {
@@ -43,6 +45,7 @@ async function main() {
     'skills',
     'assets',
     'README.md',
+    'docs',
     'LICENSE',
   ]);
 
@@ -53,6 +56,7 @@ async function main() {
     'skills',
     'assets',
     'README.md',
+    'docs',
     'LICENSE',
   ]);
 }

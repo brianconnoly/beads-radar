@@ -48,7 +48,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 
 function getDefaultDataDir(): string {
   if (process.platform === 'win32') {

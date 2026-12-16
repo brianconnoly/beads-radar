@@ -11,8 +11,8 @@ npm run package
 ```
 
 `npm run package` outputs two self-contained store archives into `release/` (containing prebuilt `dist/`, assets, skills, and licenses without `node_modules/`):
-- `release/beads-radar-antigravity-v1.0.0.zip`
-- `release/beads-radar-codex-v1.0.0.zip`
+- `release/beads-radar-antigravity-v1.1.0.zip`
+- `release/beads-radar-codex-v1.1.0.zip`
 
 ---
 
@@ -24,7 +24,7 @@ All required Antigravity manifests (`plugin.json`, `mcp_config.json`, `skills/be
    ```bash
    agy plugin validate . --strict
    ```
-2. Submit the public repository URL (`https://github.com/brianconnoly/beads-radar`) or attach `release/beads-radar-antigravity-v1.0.0.zip` via the submission portal linked in the [Antigravity Build Plugins documentation](https://antigravity.google/docs/build-plugins).
+2. Submit the public repository URL (`https://github.com/brianconnoly/beads-radar`) or attach `release/beads-radar-antigravity-v1.1.0.zip` via the submission portal linked in the [Antigravity Build Plugins documentation](https://antigravity.google/docs/build-plugins).
 
 ---
 
@@ -45,7 +45,7 @@ After restarting the desktop app, verify that **Beads Radar** opens from both th
 
 ### Submitting to the OpenAI Plugins Portal:
 1. Ensure developer/organization verification is complete in the OpenAI developer portal.
-2. Upload `release/beads-radar-codex-v1.0.0.zip` in the **Plugins** dashboard and complete automated checks + review.
+2. Upload `release/beads-radar-codex-v1.1.0.zip` in the **Plugins** dashboard and complete automated checks + review.
 *(Note: Because `beads-radar` wraps the local `bd` CLI over `stdio`, scope/target local `CODEX` product support when prompted.)*
 
 ---
