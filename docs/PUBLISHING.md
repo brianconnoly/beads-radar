@@ -32,13 +32,16 @@ All required Antigravity manifests (`plugin.json`, `mcp_config.json`, `skills/be
 
 Codex-specific manifests live cleanly alongside Antigravity without conflicting with `agy` validation:
 - `.codex-plugin/plugin.json`
-- `.codex-plugin/mcp.json` (uses `node ./dist/server.mjs --web-fallback` so CLI sessions launch the interactive Web UI in the browser)
-- `.agents/plugins/marketplace.json` (`"products": ["CODEX"]`)
+- `.codex-plugin/mcp.json` (runs the bundled server over stdio for native panels)
+- `.agents/plugins/marketplace.json` (local source with on-use authentication)
 
 ### Instant GitHub installation for Codex users:
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
+
+After restarting the desktop app, verify that **Beads Radar** opens from both the global sidebar and a conversation’s side panel. Check that `show_epic_inline` still renders inside a message.
 
 ### Submitting to the OpenAI Plugins Portal:
 1. Ensure developer/organization verification is complete in the OpenAI developer portal.

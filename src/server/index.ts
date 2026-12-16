@@ -41,6 +41,7 @@ function classifyError(err: unknown): RadarErrorCode {
 }
 
 const APP_URI = 'ui://beads-radar/app.html';
+const INLINE_URI = 'ui://beads-radar/inline.html';
 const MIME_TYPE = 'text/html;profile=mcp-app';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -251,38 +252,39 @@ const server = new Server(
   },
 );
 
+const uiResources = [
+  { uri: APP_URI, name: 'Beads Radar UI' },
+  { uri: INLINE_URI, name: 'Beads Radar inline epic' },
+];
+
 server.setRequestHandler(ListResourcesRequestSchema, async () => {
   return {
-    resources: [
-      {
-        uri: APP_URI,
-        name: 'Beads Radar UI',
-        description: 'Interactive Beads epic portfolio and parallel dependency DAG radar',
-        mimeType: MIME_TYPE,
-        _meta: {
-          ui: {
-            prefersBorder: false,
-          },
-        },
-      },
-    ],
+    resources: uiResources.map((resource) => ({
+      ...resource,
+      description: 'Interactive Beads epic portfolio and parallel dependency DAG radar',
+      mimeType: MIME_TYPE,
+      _meta: { ui: { prefersBorder: false } },
+    })),
   };
 });
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-  if (request.params.uri !== APP_URI) {
-    throw new Error(`Unknown resource URI: ${request.params.uri}`);
+  const { uri } = request.params;
+  if (!uiResources.some((resource) => resource.uri === uri)) {
+    throw new Error(`Unknown resource URI: ${uri}`);
   }
   const html = await loadAppHtml();
   return {
     contents: [
       {
-        uri: APP_URI,
+        uri,
         mimeType: MIME_TYPE,
         text: html,
         _meta: {
-          ui: {
-            prefersBorder: false,
+          ui: { prefersBorder: false },
+          'openai/ui': {
+            availableDisplayModes: ['inline', 'fullscreen'],
+            preferredDisplayMode: uri === INLINE_URI ? 'inline' : 'fullscreen',
           },
         },
       },
@@ -290,10 +292,15 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   };
 });
 
+// The standalone bundle also works without the optional assets directory.
+const logo = await fs.readFile(path.join(PLUGIN_ROOT, 'assets', 'logo.svg'), 'base64')
+  .catch(() => undefined);
+
 const MODEL_TOOLS = [
   {
     name: 'open_beads_radar',
     title: 'Beads Radar',
+    icons: logo ? [{ src: `data:image/svg+xml;base64,${logo}`, mimeType: 'image/svg+xml' }] : undefined,
     description:
       'Open the visual Beads Radar dashboard showing a bird’s-eye portfolio of epics, completion progress, parallel workstreams, active chains, and dependency milestones (DAG). All arguments are optional; passing {} opens the last or most active Beads repository.',
     inputSchema: {
@@ -322,6 +329,9 @@ const MODEL_TOOLS = [
     _meta: {
       ui: {
         resourceUri: APP_URI,
+      },
+      'openai/ui': {
+        entrypoints: [{ type: 'global' }, { type: 'thread' }],
       },
       'com.google.antigravity/ui': {
         entrypoints: [
@@ -357,7 +367,7 @@ const MODEL_TOOLS = [
     },
     _meta: {
       ui: {
-        resourceUri: APP_URI,
+        resourceUri: INLINE_URI,
       },
     },
   },

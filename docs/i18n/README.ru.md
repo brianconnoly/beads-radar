@@ -108,10 +108,11 @@ git clone https://github.com/brianconnoly/beads-radar ~/.gemini/config/plugins/b
 **Вариант A — через маркетплейс плагинов Codex (GitHub):**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Используются `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json` и флаг `--web-fallback`, чтобы при вызове `open_beads_radar` в Codex CLI визуальный интерфейс автоматически открывался в браузере на `127.0.0.1`.)*
+После установки перезапустите приложение ChatGPT. В Codex откройте **Beads Radar** из левого меню или на боковой панели чата. Для работы через терминал с открытием в браузере выберите вариант B.
 
 **Вариант B — прямое подключение MCP-сервера через CLI:**
 

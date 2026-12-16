@@ -108,10 +108,11 @@ Or embed an epic inline in chat via `show_epic_inline`.
 **Option A — Codex Plugin Marketplace (GitHub):**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Uses `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json`, and `--web-fallback` so calling `open_beads_radar` in Codex CLI launches the interactive Web UI on `127.0.0.1` alongside the text summary.)*
+Restart the ChatGPT desktop app after installation. In Codex, open **Beads Radar** from the left sidebar or the conversation’s side panel. For a terminal-only setup that opens a browser, use option B.
 
 **Option B — Register MCP server directly via Codex CLI:**
 

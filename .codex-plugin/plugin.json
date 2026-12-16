@@ -13,10 +13,11 @@
   "license": "MIT",
   "logo": "assets/logo.svg",
   "skills": "./skills",
-  "extensions": {
-    "com.openai": {
-      "mcpServers": "./.codex-plugin/mcp.json",
-      "skills": "./skills"
-    }
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "Beads Radar",
+    "shortDescription": "Explore Beads epics, progress and dependencies.",
+    "logo": "./assets/logo.svg",
+    "composerIcon": "./assets/logo.svg"
   }
 }

@@ -106,10 +106,11 @@ Use `show_epic_inline` para incorporar o grafo DAG diretamente na conversa.
 **Opção A — Marketplace de plugins Codex (GitHub):**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Usa `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json` e `--web-fallback` para abrir a Web UI interativa em `127.0.0.1` quando `open_beads_radar` for chamado pela Codex CLI.)*
+Reinicie o aplicativo do ChatGPT para desktop após a instalação. No Codex, abra o **Beads Radar** pela barra lateral esquerda ou pelo painel lateral da conversa. Para usar o terminal e abrir a interface no navegador, escolha a opção B.
 
 **Opção B — Registrar servidor MCP diretamente pela Codex CLI:**
 

@@ -18986,6 +18986,7 @@ function classifyError(err) {
   return "db_error";
 }
 var APP_URI = "ui://beads-radar/app.html";
+var INLINE_URI = "ui://beads-radar/inline.html";
 var MIME_TYPE = "text/html;profile=mcp-app";
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path3.dirname(__filename);
@@ -19151,47 +19152,49 @@ var server = new Server(
     }
   }
 );
+var uiResources = [
+  { uri: APP_URI, name: "Beads Radar UI" },
+  { uri: INLINE_URI, name: "Beads Radar inline epic" }
+];
 server.setRequestHandler(ListResourcesRequestSchema, async () => {
   return {
-    resources: [
-      {
-        uri: APP_URI,
-        name: "Beads Radar UI",
-        description: "Interactive Beads epic portfolio and parallel dependency DAG radar",
-        mimeType: MIME_TYPE,
-        _meta: {
-          ui: {
-            prefersBorder: false
-          }
-        }
-      }
-    ]
+    resources: uiResources.map((resource) => ({
+      ...resource,
+      description: "Interactive Beads epic portfolio and parallel dependency DAG radar",
+      mimeType: MIME_TYPE,
+      _meta: { ui: { prefersBorder: false } }
+    }))
   };
 });
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-  if (request.params.uri !== APP_URI) {
-    throw new Error(`Unknown resource URI: ${request.params.uri}`);
+  const { uri } = request.params;
+  if (!uiResources.some((resource) => resource.uri === uri)) {
+    throw new Error(`Unknown resource URI: ${uri}`);
   }
   const html = await loadAppHtml();
   return {
     contents: [
       {
-        uri: APP_URI,
+        uri,
         mimeType: MIME_TYPE,
         text: html,
         _meta: {
-          ui: {
-            prefersBorder: false
+          ui: { prefersBorder: false },
+          "openai/ui": {
+            availableDisplayModes: ["inline", "fullscreen"],
+            preferredDisplayMode: uri === INLINE_URI ? "inline" : "fullscreen"
           }
         }
       }
     ]
   };
 });
+var logo = await fs3.readFile(path3.join(PLUGIN_ROOT, "assets", "logo.svg"), "base64").catch(() => void 0);
 var MODEL_TOOLS = [
   {
     name: "open_beads_radar",
     title: "Beads Radar",
+    icons: logo ? [{ src: `data:image/svg+xml;base64,${logo}`, mimeType: "image/svg+xml" }] : void 0,
     description: "Open the visual Beads Radar dashboard showing a bird\u2019s-eye portfolio of epics, completion progress, parallel workstreams, active chains, and dependency milestones (DAG). All arguments are optional; passing {} opens the last or most active Beads repository.",
     inputSchema: {
       type: "object",
@@ -19219,6 +19222,9 @@ var MODEL_TOOLS = [
     _meta: {
       ui: {
         resourceUri: APP_URI
+      },
+      "openai/ui": {
+        entrypoints: [{ type: "global" }, { type: "thread" }]
       },
       "com.google.antigravity/ui": {
         entrypoints: [
@@ -19253,7 +19259,7 @@ var MODEL_TOOLS = [
     },
     _meta: {
       ui: {
-        resourceUri: APP_URI
+        resourceUri: INLINE_URI
       }
     }
   }
