@@ -5,12 +5,11 @@
       "name": "beads-radar",
       "source": {
         "source": "local",
-        "path": "."
+        "path": "./"
       },
       "policy": {
         "installation": "AVAILABLE",
-        "authentication": "NONE",
-        "products": ["CODEX"]
+        "authentication": "ON_USE"
       }
     }
   ]

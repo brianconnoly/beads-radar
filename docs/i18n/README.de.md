@@ -104,10 +104,11 @@ Mit `show_epic_inline` lässt sich ein Epic-DAG direkt im Chat einbetten.
 **Option A — Codex Plugin-Marketplace (GitHub):**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Nutzt `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json` und `--web-fallback`, sodass `open_beads_radar` aus der Codex CLI automatisch die interaktive Web-UI unter `127.0.0.1` öffnet.)*
+Starten Sie die ChatGPT-Desktop-App nach der Installation neu. Öffnen Sie **Beads Radar** in Codex über die linke Seitenleiste oder die Seitenleiste des Chats. Für das Terminal mit Browseransicht wählen Sie Option B.
 
 **Option B — Direkt über die Codex CLI registrieren:**
 

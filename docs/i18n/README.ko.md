@@ -106,10 +106,11 @@ git clone https://github.com/brianconnoly/beads-radar ~/.gemini/config/plugins/b
 **방법 A — Codex 플러그인 마켓플레이스(GitHub):**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Codex CLI에서 `open_beads_radar` 호출 시 `127.0.0.1` 브라우저 Web UI가 열리도록 `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json`, `--web-fallback`을 사용합니다.)*
+설치 후 ChatGPT 데스크톱 앱을 다시 시작하세요. Codex 왼쪽 사이드바 또는 채팅 옆 패널에서 **Beads Radar** 를 열 수 있습니다. 터미널에서 브라우저로 열려면 방법 B를 선택하세요.
 
 **방법 B — Codex CLI로 MCP 서버 직접 등록:**
 

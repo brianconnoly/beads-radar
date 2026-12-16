@@ -104,10 +104,11 @@ Utilisez `show_epic_inline` pour intégrer une carte DAG directement dans la con
 **Option A — Marketplace de plugins Codex (GitHub) :**
 
 ```bash
-npx codex-marketplace add brianconnoly/beads-radar --plugins
+codex plugin marketplace add brianconnoly/beads-radar
+codex plugin add beads-radar@beads-radar
 ```
 
-*(Utilise `.codex-plugin/plugin.json`, `.codex-plugin/mcp.json` et `--web-fallback` afin d'ouvrir l'interface Web sur `127.0.0.1` lorsque `open_beads_radar` est appelé depuis Codex CLI.)*
+Après l’installation, redémarrez l’application de bureau ChatGPT. Dans Codex, ouvrez **Beads Radar** depuis la barre latérale gauche ou le panneau latéral du chat. Pour utiliser le terminal avec un affichage dans le navigateur, choisissez l’option B.
 
 **Option B — Enregistrement MCP direct via Codex CLI :**
 

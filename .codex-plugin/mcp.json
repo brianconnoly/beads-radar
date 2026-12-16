@@ -3,8 +3,7 @@
     "beads_radar": {
       "command": "node",
       "args": [
-        "./dist/server.mjs",
-        "--web-fallback"
+        "./dist/server.mjs"
       ],
       "cwd": "."
     }
