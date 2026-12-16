@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=en" title="Try Live Demo in English"><img src="assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **Bird's-eye epic portfolio radar and parallel dependency DAG viewer for [Beads (`bd`)](https://github.com/gastownhall/beads)**
 
 Works as an **MCP App** inside AI coding harnesses (**Antigravity**, **OpenAI Codex**, **Claude Desktop**, **VS Code**, **Cursor**) and as a **standalone local Web UI** in any browser.

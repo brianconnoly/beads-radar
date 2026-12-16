@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=pt" title="Abrir a demonstração em português"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **Radar panorâmico de portfólio de épicos e visualizador DAG de dependências paralelas para [Beads (`bd`)](https://github.com/gastownhall/beads)**
 
 Funciona como um **MCP App** em ambientes de agentes de IA (**Antigravity**, **OpenAI Codex**, **Claude Desktop**, **VS Code**, **Cursor**) e como uma **Web UI local independente** em qualquer navegador.

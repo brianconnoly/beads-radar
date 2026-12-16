@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=de" title="Demo auf Deutsch öffnen"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **Übersichtlicher Epic-Portfolio-Radar und paralleler Abhängigkeits-DAG-Viewer für [Beads (`bd`)](https://github.com/gastownhall/beads)**
 
 Läuft als **MCP App** in KI-Coding-Hosts (**Antigravity**, **OpenAI Codex**, **Claude Desktop**, **VS Code**, **Cursor**) sowie als **eigenständige lokale Web-UI** in jedem Browser.

@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=ko" title="한국어로 데모 열기"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **[Beads (`bd`)](https://github.com/gastownhall/beads)를 위한 한눈에 보는 에픽 포트폴리오 레이더 및 병렬 의존성 DAG 뷰어**
 
 AI 코딩 호스트(**Antigravity**, **OpenAI Codex**, **Claude Desktop**, **VS Code**, **Cursor**)의 **MCP App**으로 동작하며, 일반 브라우저에서도 **독립형 로컬 Web UI**로 실행됩니다.

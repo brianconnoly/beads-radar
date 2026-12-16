@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=ru" title="Открыть демо на русском"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **Визуальный радар эпиков и интерактивный DAG-просмотрщик параллельных зависимостей для [Beads (`bd`)](https://github.com/gastownhall/beads)**
 
 Работает как **MCP App** внутри ИИ-харнесов (**Antigravity**, **OpenAI Codex**, **Claude Desktop**, **VS Code**, **Cursor**) и как **автономный локальный Web UI** в любом браузере.

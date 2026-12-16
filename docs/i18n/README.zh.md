@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=zh" title="打开中文在线演示"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **面向 [Beads (`bd`)](https://github.com/gastownhall/beads) 的全局史诗雷达与并行依赖 DAG 可视化工具**
 
 支持作为 **MCP App** 运行于 AI 编程宿主（**Antigravity**、**OpenAI Codex**、**Claude Desktop**、**VS Code**、**Cursor**），也支持在任意浏览器中作为**独立本地 Web UI** 运行。

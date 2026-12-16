@@ -4,6 +4,8 @@
 
 # Beads Radar
 
+<a href="https://brianconnoly.github.io/beads-radar/?lang=ja" title="日本語でデモを開く"><img src="../../assets/try-live-demo.svg" alt="Try Live Demo" width="182" height="44" /></a>
+
 **[Beads (`bd`)](https://github.com/gastownhall/beads) 向けの俯瞰エピックポートフォリオレーダー＆並列依存関係 DAG ビューア**
 
 AI 開発ホスト（**Antigravity**、**OpenAI Codex**、**Claude Desktop**、**VS Code**、**Cursor**）向けの **MCP App** として動作し、あらゆるブラウザで**スタンドアロンのローカル Web UI** としても利用できます。
