@@ -1,7 +1,7 @@
 {
   "name": "beads-radar",
   "displayName": "Beads Radar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Visual epic radar and parallel dependency DAG viewer for Beads (bd): bird's-eye portfolio, active chains, parallel lanes, milestones, and live task focus.",
   "author": {
     "name": "brianconnoly",

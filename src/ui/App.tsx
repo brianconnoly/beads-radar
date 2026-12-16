@@ -1016,7 +1016,7 @@ export const AppRoot: React.FC = () => {
       };
     }
 
-    const app = new App({ name: 'Beads Radar', version: '1.0.0' }, {}, { autoResize: false });
+    const app = new App({ name: 'Beads Radar', version: '1.1.0' }, {}, { autoResize: false });
     appRef.current = app;
 
     app.ontoolinput = () => {

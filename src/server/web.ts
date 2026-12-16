@@ -100,7 +100,7 @@ export async function startWebServer(opts: StartWebServerOptions): Promise<WebSe
       const pathname = reqUrl.pathname;
 
       if (req.method === 'GET' && pathname === '/api/health') {
-        sendJson(res, 200, { ok: true, version: '1.0.0', mode: 'web' });
+        sendJson(res, 200, { ok: true, version: '1.1.0', mode: 'web' });
         return;
       }
 
